@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>24charge × Rhythm Park Map (EDC Thailand 2026)</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Map Canvas -->
+  <div id="map"></div>
+
+  <!-- Top Floating Navigation & Toolbar -->
+  <header class="top-bar">
+    <div class="brand-cluster">
+      <button id="toggleSidebarBtn" class="icon-btn" title="เปิด/ปิดแถบรายการ" aria-label="เปิด/ปิดแถบรายการ">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 6h18M3 12h18M3 18h18" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <div class="brand-title">
+        <span class="brand-badge">24charge</span>
+        <div class="brand-text">
+          <strong>Rhythm Park Map</strong>
+          <small id="syncBadge" class="sync-badge">กำลังเชื่อมต่อ...</small>
+        </div>
+      </div>
+    </div>
+
+    <!-- Search Box -->
+    <div class="search-wrap">
+      <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="7"/>
+        <path d="M20 20l-3.5-3.5" stroke-linecap="round"/>
+      </svg>
+      <input id="searchInput" type="search" placeholder="ค้นหาหมายเลขตู้, หมายเหตุ, หรือโซน (เช่น kineticFIELD, VIP)..." autocomplete="off" />
+      <div id="searchResults" class="search-results hidden"></div>
+    </div>
+
+    <!-- Mode & Share Toolbar -->
+    <div class="action-cluster">
+      <button id="modeToggleBtn" class="mode-btn" title="สลับระหว่างโหมดดูอย่างเดียวและโหมดแก้ไข">
+        <span id="modeIcon">👁️</span>
+        <span id="modeLabel">โหมดดู</span>
+      </button>
+
+      <button id="shareBtn" class="share-btn" title="คัดลอกลิงก์สำหรับส่งให้คนอื่นดูแผนที่">
+        <span>🔗</span>
+        <span class="btn-label">แชร์แมพ</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Floating Edit Tool Dock (visible in Edit Mode) -->
+  <div id="editTools" class="edit-tools-dock hidden">
+    <button id="toolSelectBtn" class="tool-btn active" data-tool="select" title="โหมดเลือก / ลากย้าย / หมุนทิศ">
+      <span>🖱️</span><span>เลือก/ย้าย</span>
+    </button>
+    <button id="toolKioskBtn" class="tool-btn tool-kiosk" data-tool="kiosk" title="คลิกบนแผนที่เพื่อวางตู้เช่า 24charge">
+      <span>🔋</span><span>+ วางตู้ 24charge</span>
+    </button>
+    <button id="toolNoteBtn" class="tool-btn tool-note" data-tool="note" title="คลิกบนแผนที่เพื่อปักหมุดหมายเหตุ">
+      <span>📌</span><span>+ ปักหมายเหตุ</span>
+    </button>
+  </div>
+
+  <!-- Active Placement Banner -->
+  <div id="placementBanner" class="placement-banner hidden">
+    <span id="placementText">คลิกบนแผนที่เพื่อวางตำแหน่ง</span>
+    <button id="cancelPlacementBtn" class="banner-cancel">ยกเลิก (Esc)</button>
+  </div>
+
+  <!-- Quick Zone Jump Chips -->
+  <div id="zoneBar" class="zone-bar" aria-label="ทางลัดไปยังโซนสำคัญ"></div>
+
+  <!-- Left Sidebar: Stats, Filters, List, Tools -->
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-section stats-section">
+      <div class="section-head">
+        <h3>ภาพรวมตู้ 24charge</h3>
+        <span id="totalKioskCount" class="count-pill">0 ตู้</span>
+      </div>
+      <div class="status-grid" id="statusFilterGrid">
+        <button class="status-chip active" data-filter="all">
+          <span class="dot dot-all"></span>
+          <span class="chip-name">ทั้งหมด</span>
+          <strong id="countAll">0</strong>
+        </button>
+        <button class="status-chip" data-filter="installed">
+          <span class="dot dot-installed"></span>
+          <span class="chip-name">ติดตั้งแล้ว</span>
+          <strong id="countInstalled">0</strong>
+        </button>
+        <button class="status-chip" data-filter="pending">
+          <span class="dot dot-pending"></span>
+          <span class="chip-name">รอการติดตั้ง</span>
+          <strong id="countPending">0</strong>
+        </button>
+        <button class="status-chip" data-filter="unavailable">
+          <span class="dot dot-unavailable"></span>
+          <span class="chip-name">ติดตั้งไม่ได้</span>
+          <strong id="countUnavailable">0</strong>
+        </button>
+        <button class="status-chip" data-filter="issue">
+          <span class="dot dot-issue"></span>
+          <span class="chip-name">เครื่องมีปัญหา</span>
+          <strong id="countIssue">0</strong>
+        </button>
+        <button class="status-chip" data-filter="notes">
+          <span class="dot dot-note"></span>
+          <span class="chip-name">หมายเหตุอื่นๆ</span>
+          <strong id="countNotes">0</strong>
+        </button>
+      </div>
+    </div>
+
+    <div class="sidebar-tabs">
+      <button class="tab-btn active" data-tab="kiosks">ตู้ 24charge</button>
+      <button class="tab-btn" data-tab="notes">หมายเหตุ</button>
+      <button class="tab-btn" data-tab="tools">เครื่องมือ/ส่งออก</button>
+    </div>
+
+    <div id="tabListContent" class="sidebar-list"></div>
+
+    <div id="tabToolsContent" class="sidebar-tools hidden">
+      <div class="tool-card">
+        <h4>การแสดงผลแผนที่</h4>
+        <label class="toggle-row">
+          <input type="checkbox" id="dimMapToggle" />
+          <span>หรี่สีแผนที่พื้นหลัง (ให้หมุดเด่นขึ้น)</span>
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" id="showLabelsToggle" checked />
+          <span>แสดงป้ายชื่อบนหมุดตลอดเวลา</span>
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" id="showNotesToggle" checked />
+          <span>แสดงหมุดหมายเหตุอื่นๆ</span>
+        </label>
+      </div>
+
+      <div class="tool-card">
+        <h4>ลิงก์แชร์ &amp; ซิงก์ข้อมูล</h4>
+        <div class="btn-stack">
+          <button id="copyViewLinkBtn" class="secondary-btn">👁️ คัดลอกลิงก์แบบดูอย่างเดียว (แนะนำส่งให้ทีม/ลูกค้า)</button>
+          <button id="copyEditLinkBtn" class="secondary-btn">✏️ คัดลอกลิงก์แบบแก้ไขได้</button>
+          <button id="refreshCloudBtn" class="secondary-btn">🔄 ดึงข้อมูลล่าสุดจากคลาวด์</button>
+        </div>
+      </div>
+
+      <div class="tool-card">
+        <h4>สำรอง / ส่งออกรายงาน</h4>
+        <div class="btn-stack">
+          <button id="exportCsvBtn" class="secondary-btn">📊 ดาวน์โหลดตาราง CSV (เปิด Excel)</button>
+          <button id="exportJsonBtn" class="secondary-btn">💾 สำรองไฟล์ JSON</button>
+          <label class="secondary-btn file-btn">
+            📂 นำเข้าไฟล์ JSON
+            <input type="file" id="importJsonInput" accept=".json,application/json" hidden />
+          </label>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Inspector / Pin Editor Drawer -->
+  <aside id="inspector" class="inspector hidden">
+    <div class="inspector-header">
+      <div class="inspector-title-wrap">
+        <span id="inspectorBadge" class="inspector-badge">24charge</span>
+        <h3 id="inspectorTitle">รายละเอียดจุด</h3>
+      </div>
+      <button id="closeInspectorBtn" class="icon-btn" title="ปิดหน้าต่าง">&times;</button>
+    </div>
+
+    <div id="inspectorBody" class="inspector-body"></div>
+  </aside>
+
+  <!-- Map Bottom-Left Legend + Bottom-Right Controls -->
+  <div class="map-bottom-hud">
+    <div class="hud-pill" id="zoomReadout">ซูม: 100%</div>
+    <button id="fitMapBtn" class="hud-btn" title="ซูมดูแผนที่ทั้งหมด">⛶ ดูทั้งแมพ</button>
+    <button id="fitPinsBtn" class="hud-btn" title="ซูมรวมทุกหมุดที่ปักไว้">📍 รวมทุกหมุด</button>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Edit PIN Modal (used only if EDIT_PIN env var is set on Worker) -->
+  <div id="pinModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>ปลดล็อกโหมดแก้ไข</h3>
+      <p>กรอกรหัสผ่านสำหรับแก้ไขข้อมูลบนแผนที่</p>
+      <input id="editPinInput" type="password" placeholder="รหัส PIN..." autocomplete="off" />
+      <div class="modal-actions">
+        <button id="cancelPinModalBtn" class="secondary-btn">ยกเลิก</button>
+        <button id="confirmPinModalBtn" class="primary-btn">ยืนยัน</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

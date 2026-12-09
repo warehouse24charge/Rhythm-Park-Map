@@ -1,0 +1,28 @@
+{
+  "name": "rhythm-park-map",
+  "version": "1.0.0",
+  "description": "Interactive high-res Rhythm Park (EDC Thailand 2026) site map with 24charge power bank kiosk planning & Cloudflare Workers sync",
+  "main": "src/worker.js",
+  "scripts": {
+    "local": "node scripts/local-server.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "dry-run": "wrangler deploy --dry-run",
+    "render:pdf": "node scripts/render-pdf-chunks.mjs"
+  },
+  "keywords": [
+    "24charge",
+    "rhythm-park",
+    "leaflet",
+    "cloudflare-workers"
+  ],
+  "author": "24charge",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "leaflet": "^1.9.4",
+    "pdfjs-dist": "^5.6.205",
+    "puppeteer-core": "^24.40.0",
+    "wrangler": "^4.172.1"
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "title": "Rhythm Park (EDC Thailand 2026) \u2014 24charge Site Map",
+  "width": 16384,
+  "height": 11583,
+  "tileSize": 512,
+  "minZoom": 0,
+  "maxNativeZoom": 5,
+  "maxZoom": 7,
+  "zooms": {
+    "5": {
+      "width": 16384,
+      "height": 11583,
+      "cols": 32,
+      "rows": 23
+    },
+    "4": {
+      "width": 8192,
+      "height": 5792,
+      "cols": 16,
+      "rows": 12
+    },
+    "3": {
+      "width": 4096,
+      "height": 2896,
+      "cols": 8,
+      "rows": 6
+    },
+    "2": {
+      "width": 2048,
+      "height": 1448,
+      "cols": 4,
+      "rows": 3
+    },
+    "1": {
+      "width": 1024,
+      "height": 724,
+      "cols": 2,
+      "rows": 2
+    },
+    "0": {
+      "width": 512,
+      "height": 362,
+      "cols": 1,
+      "rows": 1
+    }
+  }
+}

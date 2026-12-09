@@ -1,0 +1,9 @@
+node_modules/
+.venv/
+.wrangler/
+.build-chunks/
+.local-pins.json
+.dev.vars
+.DS_Store
+Thumbs.db
+*.log
