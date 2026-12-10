@@ -74,6 +74,10 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, { ok: true, pins: readPins() });
   }
 
+  if (pathname === '/api/machines' && req.method === 'GET') {
+    return sendJson(res, { ok: true, machines: [] });
+  }
+
   if (pathname === '/api/pins' && req.method === 'POST') {
     const body = await readBody(req);
     const pins = readPins();

@@ -182,7 +182,7 @@ async function initBackend() {
       badge.classList.add("synced");
       badge.classList.remove("local");
     } else {
-      badge.textContent = "☁️ ซิงก์ Cloudflare แล้ว";
+      badge.textContent = "☁️ ซิงก์ 24charge-db (D1) แล้ว";
       badge.classList.add("synced");
       badge.classList.remove("local");
     }
@@ -802,8 +802,9 @@ function renderInspector() {
 
     body.innerHTML = `
       <div class="field">
-        <label for="fMachineNo">หมายเลขเครื่อง (24charge)</label>
-        <input type="text" id="fMachineNo" value="${escapeHtml(pin.machineNo || "")}" placeholder="เช่น 24C-01" />
+        <label for="fMachineNo">หมายเลขเครื่อง (24charge) — พิมพ์ค้นหาจากฐานข้อมูลได้</label>
+        <input type="text" id="fMachineNo" list="machineSnList" value="${escapeHtml(pin.machineNo || "")}" placeholder="เช่น 24C-01 หรือ 24CHARGE000000..." autocomplete="off" />
+        <datalist id="machineSnList"></datalist>
       </div>
 
       <div class="field">
@@ -1009,11 +1010,45 @@ function bindKioskEditorEvents(pin) {
     else scheduleAutoSave(pin);
   };
 
+  let machineQueryTimer = null;
+  let machineCache = new Map();
+
+  async function refreshMachineAutocomplete(q = "") {
+    if (!state.cloudEnabled) return;
+    try {
+      const res = await fetch(`/api/machines?q=${encodeURIComponent(q)}`, { headers: apiHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = document.getElementById("machineSnList");
+      if (!list || !Array.isArray(data.machines)) return;
+      list.innerHTML = data.machines
+        .map((m) => {
+          machineCache.set(m.charging_sn, m);
+          const desc = m.model_name || m.model_sku || "";
+          return `<option value="${escapeHtml(m.charging_sn)}">${escapeHtml(desc)}</option>`;
+        })
+        .join("");
+    } catch {
+      // ignore optional autocomplete error
+    }
+  }
+  refreshMachineAutocomplete("");
+
   machineInput.addEventListener("input", () => {
     pin.machineNo = machineInput.value;
     document.getElementById("inspectorTitle").textContent = `ตู้เช่า ${pin.machineNo || "-"}`;
+    const matched = machineCache.get(pin.machineNo.trim());
+    if (matched && matched.model_sku) {
+      const sku = matched.model_sku.toUpperCase();
+      if (sku.includes("48") || sku.includes("32")) pin.model = "large";
+      else if (sku.includes("16") || sku.includes("24")) pin.model = "standard";
+      else if (sku.includes("-8")) pin.model = "compact";
+      modelSelect.value = pin.model;
+    }
     updateSinglePinMarker(pin);
     scheduleAutoSave(pin);
+    clearTimeout(machineQueryTimer);
+    machineQueryTimer = setTimeout(() => refreshMachineAutocomplete(machineInput.value.trim()), 250);
   });
 
   document.querySelectorAll("#statusPicker .status-option-btn").forEach((btn) => {
