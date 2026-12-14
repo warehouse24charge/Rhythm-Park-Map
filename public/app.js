@@ -398,11 +398,10 @@ function flashPulseAt(latlng) {
 function getKioskPixelDimensions(pin) {
   const z = map ? map.getZoom() : 2;
   const maxNative = state.mapInfo ? state.mapInfo.maxNativeZoom : 5;
-  const model = KIOSK_MODELS.find((m) => m.id === pin.model) || KIOSK_MODELS[0];
-  const userScale = Number(pin.sizeScale ?? 0.7);
+  const userScale = Number(pin.sizeScale ?? 0.4);
   // Square 1:1 footprint, proportionally locked to map zoom (2^(z - maxNativeZoom))
   const mapScale = Math.pow(2, z - maxNative);
-  const size = Math.max(8, Math.round(28 * model.ratio[0] * mapScale * userScale));
+  const size = Math.max(8, Math.round(28 * mapScale * userScale));
   return { w: size, h: size };
 }
 
@@ -696,7 +695,7 @@ async function handleMapClick(e) {
       status: "pending",
       angle: 0,
       model: "standard",
-      sizeScale: 0.7,
+      sizeScale: 0.4,
       zone: findNearestMapZone(x, y),
       notes: "",
       x,
@@ -888,39 +887,14 @@ function renderInspector() {
                 <input type="number" id="fAngleNum" min="0" max="359" value="${normalizeAngle(pin.angle)}" style="width:64px;padding:4px 6px;font-size:12px;" />
               </div>
               <input type="range" id="fAngleRange" min="0" max="359" value="${normalizeAngle(pin.angle)}" />
-              <div style="display:flex;gap:4px;margin-top:6px;">
-                <button type="button" class="dir-btn" data-nudge="-15">-15°</button>
-                <button type="button" class="dir-btn" data-nudge="15">+15°</button>
-                <button type="button" class="dir-btn" data-nudge="90">+90°</button>
-              </div>
             </div>
-          </div>
-          <div class="dir-presets">
-            <button type="button" class="dir-btn" data-set-angle="0">↑ บน 0°</button>
-            <button type="button" class="dir-btn" data-set-angle="90">→ ขวา 90°</button>
-            <button type="button" class="dir-btn" data-set-angle="180">↓ ล่าง 180°</button>
-            <button type="button" class="dir-btn" data-set-angle="270">← ซ้าย 270°</button>
-            <button type="button" class="dir-btn" data-set-angle="45">↗ 45°</button>
-            <button type="button" class="dir-btn" data-set-angle="135">↘ 135°</button>
-            <button type="button" class="dir-btn" data-set-angle="225">↙ 225°</button>
-            <button type="button" class="dir-btn" data-set-angle="315">↖ 315°</button>
           </div>
         </div>
       </div>
 
-      <div class="field" style="display:grid;grid-template-columns:1.3fr 1fr;gap:8px;">
-        <div>
-          <label for="fModel">ขนาด/รุ่นตู้</label>
-          <select id="fModel">
-            ${KIOSK_MODELS.map(
-              (m) => `<option value="${m.id}" ${pin.model === m.id ? "selected" : ""}>${m.label}</option>`
-            ).join("")}
-          </select>
-        </div>
-        <div>
-          <label for="fSizeScale">ขนาดสัญลักษณ์ (<span id="sizeScaleVal">${Number(pin.sizeScale ?? 0.7).toFixed(2)}x</span>)</label>
-          <input type="range" id="fSizeScale" min="0.2" max="2.5" step="0.05" value="${Number(pin.sizeScale ?? 0.7)}" style="width:100%;margin-top:8px;accent-color:#00e5a3;" />
-        </div>
+      <div class="field">
+        <label for="fSizeScale">ขนาดสัญลักษณ์ (<span id="sizeScaleVal">${Number(pin.sizeScale ?? 0.4).toFixed(2)}x</span>)</label>
+        <input type="range" id="fSizeScale" min="0.2" max="2.5" step="0.05" value="${Number(pin.sizeScale ?? 0.4)}" style="width:100%;margin-top:6px;accent-color:#00c73d;" />
       </div>
 
       <div class="field">
@@ -1043,7 +1017,6 @@ function syncInspectorRotationUI(angle) {
 
 function bindKioskEditorEvents(pin) {
   const machineInput = document.getElementById("fMachineNo");
-  const modelSelect = document.getElementById("fModel");
   const sizeScaleInput = document.getElementById("fSizeScale");
   const zoneInput = document.getElementById("fZone");
   const notesInput = document.getElementById("fNotes");
@@ -1086,14 +1059,6 @@ function bindKioskEditorEvents(pin) {
   machineInput.addEventListener("input", () => {
     pin.machineNo = machineInput.value;
     document.getElementById("inspectorTitle").textContent = `ตู้เช่า ${pin.machineNo || "-"}`;
-    const matched = machineCache.get(pin.machineNo.trim());
-    if (matched && matched.model_sku) {
-      const sku = matched.model_sku.toUpperCase();
-      if (sku.includes("48") || sku.includes("32")) pin.model = "large";
-      else if (sku.includes("16") || sku.includes("24")) pin.model = "standard";
-      else if (sku.includes("-8")) pin.model = "compact";
-      modelSelect.value = pin.model;
-    }
     updateSinglePinMarker(pin);
     scheduleAutoSave(pin);
     clearTimeout(machineQueryTimer);
@@ -1119,13 +1084,6 @@ function bindKioskEditorEvents(pin) {
   angleRange.addEventListener("input", () => applyAngle(angleRange.value, false));
   angleNum.addEventListener("input", () => applyAngle(angleNum.value, false));
 
-  document.querySelectorAll("[data-set-angle]").forEach((btn) => {
-    btn.addEventListener("click", () => applyAngle(Number(btn.dataset.setAngle), true));
-  });
-  document.querySelectorAll("[data-nudge]").forEach((btn) => {
-    btn.addEventListener("click", () => applyAngle(pin.angle + Number(btn.dataset.nudge), true));
-  });
-
   // Interactive Compass Dial drag
   let draggingDial = false;
   const updateFromDialPointer = (clientX, clientY, commit = false) => {
@@ -1147,12 +1105,6 @@ function bindKioskEditorEvents(pin) {
     if (!draggingDial) return;
     draggingDial = false;
     updateFromDialPointer(e.clientX, e.clientY, true);
-  });
-
-  modelSelect.addEventListener("change", () => {
-    pin.model = modelSelect.value;
-    updateSinglePinMarker(pin);
-    scheduleAutoSave(pin);
   });
 
   sizeScaleInput.addEventListener("input", () => {
