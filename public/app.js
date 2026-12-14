@@ -307,6 +307,12 @@ async function initMap() {
   map.setMaxBounds(bounds.pad(0.22));
   map.fitBounds(bounds);
 
+  map.on("zoom", () => {
+    updateZoomReadout();
+    syncKioskDimensionsOnZoom();
+    updateRotateHandle();
+  });
+
   map.on("zoomend", () => {
     updateZoomReadout();
     refreshKioskSizes();
@@ -374,12 +380,13 @@ function flashPulseAt(latlng) {
 // ======================================================
 function getKioskPixelDimensions(pin) {
   const z = map ? map.getZoom() : 2;
+  const maxNative = state.mapInfo ? state.mapInfo.maxNativeZoom : 5;
   const model = KIOSK_MODELS.find((m) => m.id === pin.model) || KIOSK_MODELS[0];
-  const userScale = Number(pin.sizeScale || 1);
-  // Scales smoothly as you zoom in while keeping a readable minimum at far zoom
-  const zoomFactor = Math.min(2.8, Math.max(0.95, Math.pow(2, z - 3.2)));
-  const w = Math.round(34 * model.ratio[0] * zoomFactor * userScale);
-  const h = Math.round(28 * model.ratio[1] * zoomFactor * userScale);
+  const userScale = Number(pin.sizeScale ?? 0.7);
+  // True map-proportional scaling (2^(z - maxNativeZoom)), with a tiny floor so kiosks remain clickable at zoom 0
+  const mapScale = Math.pow(2, z - maxNative);
+  const w = Math.max(10, Math.round(32 * model.ratio[0] * mapScale * userScale));
+  const h = Math.max(6, Math.round(20 * model.ratio[1] * mapScale * userScale));
   return { w, h };
 }
 
@@ -389,16 +396,29 @@ function buildKioskIcon(pin) {
   const status = STATUS_META[pin.status] || STATUS_META.pending;
   const selectedClass = pin.id === state.selectedId ? "is-selected" : "";
   const machineNo = escapeHtml(pin.machineNo || "24C");
-  const tagHtml = state.showLabels || pin.id === state.selectedId
+
+  // Scale border, front indicator, arrow, and font cleanly with current kiosk pixel width
+  const borderW = w < 18 ? 1.5 : w < 34 ? 2 : 2.5;
+  const frontH = w < 18 ? 2 : w < 34 ? 3 : 4;
+  const arrowW = Math.max(3, Math.min(6, Math.round(w * 0.13)));
+  const arrowH = Math.max(4, Math.min(10, Math.round(w * 0.2)));
+  const arrowTop = -(arrowH + frontH);
+  const fontSize = Math.min(13, Math.max(6, Math.round(w * 0.21)));
+  const showInnerText = w >= 24;
+
+  const showFloatingTag = (state.showLabels && w >= 24) || pin.id === state.selectedId;
+  const tagHtml = showFloatingTag
     ? `<div class="kiosk-floating-tag">${escapeHtml(machineNo)} · ${escapeHtml(status.short)} · ${angle}°</div>`
     : "";
 
+  const styleVars = `--kiosk-border:${borderW}px;--kiosk-front-h:${frontH}px;--kiosk-arrow-w:${arrowW}px;--kiosk-arrow-h:${arrowH}px;--kiosk-arrow-top:${arrowTop}px;--kiosk-font:${fontSize}px;`;
+
   const html = `
-    <div class="kiosk-station status-${escapeHtml(pin.status || "pending")} ${selectedClass}">
+    <div class="kiosk-station status-${escapeHtml(pin.status || "pending")} ${selectedClass}" style="${styleVars}">
       <div class="kiosk-chassis" style="transform: rotate(${angle}deg);">
         <div class="kiosk-front-bar" title="ด้านหน้าตู้"></div>
         <div class="kiosk-front-arrow"></div>
-        <span class="kiosk-label" style="transform: rotate(${-angle}deg);">${machineNo}</span>
+        ${showInnerText ? `<span class="kiosk-label" style="transform: rotate(${-angle}deg);">${machineNo}</span>` : ""}
       </div>
       ${tagHtml}
     </div>
@@ -512,6 +532,19 @@ function renderMarkers() {
   }
 
   updateRotateHandle();
+}
+
+function syncKioskDimensionsOnZoom() {
+  for (const pin of state.pins) {
+    if (pin.kind !== "kiosk") continue;
+    const marker = state.markersById.get(pin.id);
+    if (!marker || !marker._icon) continue;
+    const { w, h } = getKioskPixelDimensions(pin);
+    marker._icon.style.width = `${w}px`;
+    marker._icon.style.height = `${h}px`;
+    marker._icon.style.marginLeft = `${-w / 2}px`;
+    marker._icon.style.marginTop = `${-h / 2}px`;
+  }
 }
 
 function refreshKioskSizes() {
@@ -647,7 +680,7 @@ async function handleMapClick(e) {
       status: "pending",
       angle: 0,
       model: "standard",
-      sizeScale: 1,
+      sizeScale: 0.7,
       zone: findNearestMapZone(x, y),
       notes: "",
       x,
@@ -869,8 +902,8 @@ function renderInspector() {
           </select>
         </div>
         <div>
-          <label for="fSizeScale">ขนาดสัญลักษณ์ (<span id="sizeScaleVal">${Number(pin.sizeScale || 1).toFixed(1)}x</span>)</label>
-          <input type="range" id="fSizeScale" min="0.6" max="2.2" step="0.1" value="${Number(pin.sizeScale || 1)}" style="width:100%;margin-top:8px;accent-color:#00e5a3;" />
+          <label for="fSizeScale">ขนาดสัญลักษณ์ (<span id="sizeScaleVal">${Number(pin.sizeScale ?? 0.7).toFixed(2)}x</span>)</label>
+          <input type="range" id="fSizeScale" min="0.2" max="2.5" step="0.05" value="${Number(pin.sizeScale ?? 0.7)}" style="width:100%;margin-top:8px;accent-color:#00e5a3;" />
         </div>
       </div>
 
@@ -1108,7 +1141,7 @@ function bindKioskEditorEvents(pin) {
 
   sizeScaleInput.addEventListener("input", () => {
     pin.sizeScale = Number(sizeScaleInput.value);
-    document.getElementById("sizeScaleVal").textContent = `${pin.sizeScale.toFixed(1)}x`;
+    document.getElementById("sizeScaleVal").textContent = `${pin.sizeScale.toFixed(2)}x`;
     updateSinglePinMarker(pin);
     scheduleAutoSave(pin);
   });
