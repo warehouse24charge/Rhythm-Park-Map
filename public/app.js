@@ -1,42 +1,58 @@
 /* global L */
 
+const ICONS = {
+  eye: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+  edit: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  save: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>`,
+  trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+  clock: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>`,
+  ban: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></svg>`,
+  alert: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`,
+  note: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`,
+  bolt: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+  obstacle: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+  landmark: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.33-6-11a6 6 0 1 1 12 0c0 5.67-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>`,
+  wrench: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`,
+};
+
 const STATUS_META = {
   installed: {
     label: "ติดตั้งแล้ว",
     short: "ติดตั้งแล้ว",
     color: "#10b981",
     bg: "rgba(16, 185, 129, 0.2)",
-    icon: "✓",
+    icon: ICONS.check,
   },
   pending: {
     label: "รอการติดตั้ง",
     short: "รอติดตั้ง",
     color: "#f59e0b",
     bg: "rgba(245, 158, 11, 0.2)",
-    icon: "⏳",
+    icon: ICONS.clock,
   },
   unavailable: {
     label: "ไม่สามารถติดตั้งได้",
     short: "ติดตั้งไม่ได้",
     color: "#f43f5e",
     bg: "rgba(100, 116, 139, 0.35)",
-    icon: "✕",
+    icon: ICONS.ban,
   },
   issue: {
     label: "เครื่องมีปัญหา",
     short: "มีปัญหา",
     color: "#ef4444",
     bg: "rgba(239, 68, 68, 0.25)",
-    icon: "!",
+    icon: ICONS.alert,
   },
 };
 
 const NOTE_CATEGORIES = {
-  general: { label: "หมายเหตุทั่วไป", icon: "📌", color: "#3b82f6" },
-  power: { label: "จุดจ่ายไฟ / ปลั๊ก / เจน", icon: "⚡", color: "#eab308" },
-  obstacle: { label: "อุปสรรค / ห้ามวาง", icon: "🚧", color: "#f97316" },
-  landmark: { label: "จุดนัดพบ / จุดอ้างอิง", icon: "📍", color: "#06b6d4" },
-  maintenance: { label: "ตรวจสอบ / ซ่อมบำรุง", icon: "🔧", color: "#ec4899" },
+  general: { label: "หมายเหตุทั่วไป", icon: ICONS.note, color: "#3b82f6" },
+  power: { label: "จุดจ่ายไฟ / ปลั๊ก / เจน", icon: ICONS.bolt, color: "#eab308" },
+  obstacle: { label: "อุปสรรค / ห้ามวาง", icon: ICONS.obstacle, color: "#f97316" },
+  landmark: { label: "จุดนัดพบ / จุดอ้างอิง", icon: ICONS.landmark, color: "#06b6d4" },
+  maintenance: { label: "ตรวจสอบ / ซ่อมบำรุง", icon: ICONS.wrench, color: "#ec4899" },
 };
 
 const KIOSK_MODELS = [
@@ -171,6 +187,7 @@ function apiHeaders() {
 
 async function initBackend() {
   const badge = document.getElementById("syncBadge");
+  const syncText = document.getElementById("syncText") || badge;
   try {
     const res = await fetch("/api/health", { cache: "no-store" });
     if (!res.ok) throw new Error("Health check failed");
@@ -178,17 +195,17 @@ async function initBackend() {
     state.cloudEnabled = Boolean(data.ok);
     state.editProtected = Boolean(data.editProtected);
     if (data.storage === "local-json-dev") {
-      badge.textContent = "🖥️ โหมดทดสอบในเครื่อง (Local API)";
+      syncText.textContent = "โหมดทดสอบในเครื่อง (Local API)";
       badge.classList.add("synced");
       badge.classList.remove("local");
     } else {
-      badge.textContent = "☁️ ซิงก์ 24charge-db (D1) แล้ว";
+      syncText.textContent = "ซิงก์ 24charge-db (D1) แล้ว";
       badge.classList.add("synced");
       badge.classList.remove("local");
     }
   } catch {
     state.cloudEnabled = false;
-    badge.textContent = "💾 โหมดบันทึกในเครื่อง";
+    syncText.textContent = "โหมดบันทึกในเครื่อง";
     badge.classList.add("local");
     badge.classList.remove("synced");
   }
@@ -824,7 +841,7 @@ function renderInspector() {
           </div>
           <div class="readonly-notes">${escapeHtml(pin.notes || "ไม่มีหมายเหตุเพิ่มเติม")}</div>
         </div>
-        <button id="switchToEditFromInspector" class="primary-btn" style="width:100%;">✏️ แก้ไขข้อมูลตู้นี้</button>
+        <button id="switchToEditFromInspector" class="primary-btn" style="width:100%;">${ICONS.edit} แก้ไขข้อมูลตู้นี้</button>
       `;
       document
         .getElementById("switchToEditFromInspector")
@@ -917,8 +934,8 @@ function renderInspector() {
       </div>
 
       <div class="inspector-actions">
-        <button type="button" id="deletePinBtn" class="danger-btn">🗑️ ลบ</button>
-        <button type="button" id="savePinBtn" class="primary-btn">💾 บันทึกข้อมูล</button>
+        <button type="button" id="deletePinBtn" class="danger-btn">${ICONS.trash} ลบ</button>
+        <button type="button" id="savePinBtn" class="primary-btn">${ICONS.save} บันทึกข้อมูล</button>
       </div>
     `;
 
@@ -926,7 +943,7 @@ function renderInspector() {
   } else {
     // Note Pin Inspector
     const cat = NOTE_CATEGORIES[pin.category] || NOTE_CATEGORIES.general;
-    badge.textContent = `${cat.icon} ${cat.label}`;
+    badge.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;">${cat.icon} ${escapeHtml(cat.label)}</span>`;
     badge.style.background = "rgba(59, 130, 246, 0.22)";
     badge.style.color = "#93c5fd";
     titleEl.textContent = pin.title || "หมายเหตุบนแผนที่";
@@ -952,7 +969,7 @@ function renderInspector() {
           </div>
           <div class="readonly-notes">${escapeHtml(pin.notes || "ไม่มีรายละเอียดเพิ่มเติม")}</div>
         </div>
-        <button id="switchToEditFromInspector" class="primary-btn" style="width:100%;">✏️ แก้ไขหมายเหตุนี้</button>
+        <button id="switchToEditFromInspector" class="primary-btn" style="width:100%;">${ICONS.edit} แก้ไขหมายเหตุนี้</button>
       `;
       document
         .getElementById("switchToEditFromInspector")
@@ -966,7 +983,7 @@ function renderInspector() {
         <select id="nCategory">
           ${Object.entries(NOTE_CATEGORIES)
             .map(
-              ([k, c]) => `<option value="${k}" ${pin.category === k ? "selected" : ""}>${c.icon} ${c.label}</option>`
+              ([k, c]) => `<option value="${k}" ${pin.category === k ? "selected" : ""}>${c.label}</option>`
             )
             .join("")}
         </select>
@@ -984,8 +1001,8 @@ function renderInspector() {
         <textarea id="nNotes" rows="4" placeholder="เขียนข้อความบันทึกช่วยจำสำหรับทีมงาน...">${escapeHtml(pin.notes || "")}</textarea>
       </div>
       <div class="inspector-actions">
-        <button type="button" id="deletePinBtn" class="danger-btn">🗑️ ลบ</button>
-        <button type="button" id="savePinBtn" class="primary-btn">💾 บันทึกหมายเหตุ</button>
+        <button type="button" id="deletePinBtn" class="danger-btn">${ICONS.trash} ลบ</button>
+        <button type="button" id="savePinBtn" class="primary-btn">${ICONS.save} บันทึกหมายเหตุ</button>
       </div>
     `;
 
@@ -1182,7 +1199,7 @@ function bindNoteEditorEvents(pin) {
     pin.category = catSel.value;
     const cat = NOTE_CATEGORIES[pin.category] || NOTE_CATEGORIES.general;
     const badge = document.getElementById("inspectorBadge");
-    if (badge) badge.textContent = `${cat.icon} ${cat.label}`;
+    if (badge) badge.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;">${cat.icon} ${escapeHtml(cat.label)}</span>`;
     updateSinglePinMarker(pin);
     scheduleAutoSave(pin);
   });
@@ -1373,7 +1390,7 @@ async function toggleEditMode(forceState = null) {
 
   btn.classList.toggle("editing", state.isEditMode);
   tools.classList.toggle("hidden", !state.isEditMode);
-  icon.textContent = state.isEditMode ? "✏️" : "👁️";
+  icon.innerHTML = state.isEditMode ? ICONS.edit : ICONS.eye;
   label.textContent = state.isEditMode ? "โหมดแก้ไข" : "โหมดดู";
 
   if (!state.isEditMode) {
@@ -1395,11 +1412,11 @@ function setActiveTool(tool) {
   if (tool === "kiosk") {
     mapEl.classList.add("placing-cursor");
     banner.classList.remove("hidden");
-    text.textContent = "🔋 คลิกบนแผนที่ตรงจุดที่ต้องการวางตู้ 24charge";
+    text.textContent = "คลิกบนแผนที่ตรงจุดที่ต้องการวางตู้ 24CHARGE";
   } else if (tool === "note") {
     mapEl.classList.add("placing-cursor");
     banner.classList.remove("hidden");
-    text.textContent = "📌 คลิกบนแผนที่เพื่อปักหมุดหมายเหตุ";
+    text.textContent = "คลิกบนแผนที่เพื่อปักหมุดหมายเหตุ";
   } else {
     mapEl.classList.remove("placing-cursor");
     banner.classList.add("hidden");
@@ -1428,8 +1445,8 @@ function setupSearch() {
         if (hay.includes(q)) {
           const st = STATUS_META[p.status] || STATUS_META.pending;
           matches.push({
-            label: `🔋 ${p.machineNo || "ตู้ 24charge"} (${st.short})`,
-            tag: p.zone || "24charge",
+            label: `${p.machineNo || "ตู้ 24CHARGE"} (${st.short})`,
+            tag: p.zone || "24CHARGE",
             x: p.x,
             y: p.y,
             pinId: p.id,
@@ -1439,7 +1456,7 @@ function setupSearch() {
         const hay = `${p.title} ${p.zone} ${p.notes}`.toLowerCase();
         if (hay.includes(q)) {
           matches.push({
-            label: `📌 ${p.title}`,
+            label: `${p.title}`,
             tag: "หมายเหตุ",
             x: p.x,
             y: p.y,
