@@ -795,9 +795,9 @@ body.inspector-open .zone-bar {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 30px;
-  height: 18px;
-  margin: -9px 0 0 -15px;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
   background: #1e293b;
   border: 2px solid var(--brand);
   border-radius: 3px;

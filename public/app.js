@@ -40,9 +40,9 @@ const NOTE_CATEGORIES = {
 };
 
 const KIOSK_MODELS = [
-  { id: "standard", label: "ตู้มาตรฐาน (24charge Standard)", ratio: [1.55, 1.0] },
-  { id: "large", label: "ตู้ใหญ่ (Large / High-Capacity)", ratio: [1.9, 1.08] },
-  { id: "compact", label: "ตู้เล็ก / ตั้งโต๊ะ (Mini)", ratio: [1.25, 0.9] },
+  { id: "standard", label: "ตู้มาตรฐาน (24charge Standard)", ratio: [1.0, 1.0] },
+  { id: "large", label: "ตู้ใหญ่ (Large / High-Capacity)", ratio: [1.25, 1.25] },
+  { id: "compact", label: "ตู้เล็ก / ตั้งโต๊ะ (Mini)", ratio: [0.8, 0.8] },
 ];
 
 const CURATED_ZONES = [
@@ -383,11 +383,10 @@ function getKioskPixelDimensions(pin) {
   const maxNative = state.mapInfo ? state.mapInfo.maxNativeZoom : 5;
   const model = KIOSK_MODELS.find((m) => m.id === pin.model) || KIOSK_MODELS[0];
   const userScale = Number(pin.sizeScale ?? 0.7);
-  // True map-proportional scaling (2^(z - maxNativeZoom)), with a tiny floor so kiosks remain clickable at zoom 0
+  // Square 1:1 footprint, proportionally locked to map zoom (2^(z - maxNativeZoom))
   const mapScale = Math.pow(2, z - maxNative);
-  const w = Math.max(10, Math.round(32 * model.ratio[0] * mapScale * userScale));
-  const h = Math.max(6, Math.round(20 * model.ratio[1] * mapScale * userScale));
-  return { w, h };
+  const size = Math.max(8, Math.round(28 * model.ratio[0] * mapScale * userScale));
+  return { w: size, h: size };
 }
 
 function buildKioskIcon(pin) {
@@ -408,7 +407,7 @@ function buildKioskIcon(pin) {
 
   const showFloatingTag = (state.showLabels && w >= 24) || pin.id === state.selectedId;
   const tagHtml = showFloatingTag
-    ? `<div class="kiosk-floating-tag">${escapeHtml(machineNo)} · ${escapeHtml(status.short)} · ${angle}°</div>`
+    ? `<div class="kiosk-floating-tag">${escapeHtml(machineNo)} · ${escapeHtml(status.short)}</div>`
     : "";
 
   const styleVars = `--kiosk-border:${borderW}px;--kiosk-front-h:${frontH}px;--kiosk-arrow-w:${arrowW}px;--kiosk-arrow-h:${arrowH}px;--kiosk-arrow-top:${arrowTop}px;--kiosk-font:${fontSize}px;`;
