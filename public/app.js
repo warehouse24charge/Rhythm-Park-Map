@@ -16,6 +16,7 @@ const ICONS = {
   wrench: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`,
   sun: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
   moon: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
+  locate: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`,
 };
 
 const STATUS_META = {
@@ -66,18 +67,48 @@ const KIOSK_MODELS = [
 const CURATED_ZONES = [
   { name: "kineticFIELD", query: "kineticfield" },
   { name: "circuitGROUNDS", query: "circuitgrounds" },
-  { name: "DOWNTOWN EDC", query: "downtown edc" },
+  { name: "stereoBLOOM", query: "stereobloom" },
   { name: "bionicJUNGLE", query: "bionicjungle" },
+  { name: "STAGE 3", query: "stage 3" },
+  { name: "DOWNTOWN EDC", query: "downtown edc" },
   { name: "DAISY FIELDS", query: "daisy fields" },
   { name: "RAINBOW ROAD", query: "rainbow road" },
+  { name: "BINARY BEACH", query: "binary beach" },
+  { name: "PIXEL FOREST", query: "pixel forest" },
   { name: "GA ENTRANCE", query: "ga entrance" },
   { name: "VIP 1", query: "vip 1" },
   { name: "STAFF VILLAGE", query: "staff village" },
   { name: "GEN AREA", query: "gen area" },
 ];
 
+const MAJOR_LOCATIONS = [
+  { name: "kineticFIELD", query: "kineticfield", x: 4787, y: 5374 },
+  { name: "circuitGROUNDS", query: "circuitgrounds", x: 10093, y: 5729 },
+  { name: "stereoBLOOM", query: "stereobloom", x: 8012, y: 8870 },
+  { name: "bionicJUNGLE", query: "bionicjungle", x: 7827, y: 5483 },
+  { name: "STAGE 3", query: "stage 3", x: 8192, y: 4418 },
+  { name: "BOOMBOX", query: "boombox", x: 7856, y: 7499 },
+  { name: "DOWNTOWN EDC", query: "downtown edc", x: 7012, y: 6476 },
+  { name: "DAISY FIELDS", query: "daisy fields", x: 7374, y: 8491 },
+  { name: "DAISY LANE", query: "daisy lane", x: 6718, y: 7750 },
+  { name: "RAINBOW ROAD", query: "rainbow road", x: 6713, y: 6727 },
+  { name: "BINARY BEACH", query: "binary beach", x: 6843, y: 7448 },
+  { name: "BAMBOO VILLAGE", query: "bamboo village", x: 6033, y: 6971 },
+  { name: "PIXEL FOREST", query: "pixel forest", x: 9192, y: 6076 },
+  { name: "EDC PHOTO OP", query: "edc photo op", x: 8365, y: 7354 },
+  { name: "ENTRANCE PORTAL", query: "entrance portal", x: 8826, y: 7641 },
+  { name: "VIP 1", query: "vip 1", x: 4327, y: 5936 },
+  { name: "VIP 2", query: "vip 2", x: 9679, y: 5435 },
+  { name: "VIP 3", query: "vip 3", x: 8724, y: 4523 },
+  { name: "SKYDECK", query: "skydeck entrance", x: 5796, y: 5716 },
+  { name: "SHUTTLE & DROP OFF", query: "shuttle and drop off", x: 10650, y: 6832 },
+  { name: "STAFF VILLAGE", query: "staff village", x: 10647, y: 2921 },
+  { name: "ARTIST VILLAGE", query: "artist village", x: 8936, y: 3869 },
+  { name: "SUPPLIER VILLAGE", query: "supplier village", x: 12395, y: 3138 },
+];
+
 const LOCAL_STORAGE_KEY = "rhythm_park_24charge_pins_v1";
-const THEME_STORAGE_KEY = "rhythm_park_theme";
+const THEME_STORAGE_KEY = "rhythm_park_theme_v2";
 
 const state = {
   mapInfo: null,
@@ -85,7 +116,7 @@ const state = {
   pins: [],
   selectedId: null,
   isEditMode: false,
-  theme: "dark",
+  theme: "light",
   activeTool: "select", // 'select' | 'kiosk' | 'note'
   activeFilter: "all", // 'all' | 'installed' | 'pending' | 'unavailable' | 'issue' | 'notes'
   activeTab: "kiosks", // 'kiosks' | 'notes' | 'tools'
@@ -103,14 +134,16 @@ const state = {
 
 let map = null;
 
-function applyTheme(theme) {
-  const next = theme === "light" ? "light" : "dark";
+function applyTheme(theme, persist = false) {
+  const next = theme === "dark" ? "dark" : "light";
   state.theme = next;
   document.documentElement.setAttribute("data-theme", next);
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, next);
-  } catch {
-    // ignore storage errors
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
   }
   const btn = document.getElementById("themeToggleBtn");
   const icon = document.getElementById("themeIcon");
@@ -133,9 +166,18 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-function showToast(msg, duration = 2600) {
+function showToast(msg, duration = 2800, type = "info") {
   const el = document.getElementById("toast");
-  el.textContent = msg;
+  el.classList.remove("toast-success", "toast-error");
+  if (type === "success") {
+    el.classList.add("toast-success");
+    el.innerHTML = `${ICONS.check}<span>${escapeHtml(msg)}</span>`;
+  } else if (type === "error") {
+    el.classList.add("toast-error");
+    el.innerHTML = `${ICONS.alert}<span>${escapeHtml(msg)}</span>`;
+  } else {
+    el.textContent = msg;
+  }
   el.classList.remove("hidden");
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => el.classList.add("hidden"), duration);
@@ -255,7 +297,7 @@ async function fetchPinsFromBackend() {
 
 async function persistPin(pin) {
   saveLocalCache();
-  if (!state.cloudEnabled) return pin;
+  if (!state.cloudEnabled) return { ok: true, pin };
 
   try {
     const res = await fetch("/api/pins", {
@@ -264,22 +306,23 @@ async function persistPin(pin) {
       body: JSON.stringify(pin),
     });
     if (res.status === 401) {
-      showToast("ต้องยืนยันรหัส PIN สำหรับแก้ไขก่อนบันทึก");
+      showToast("ต้องยืนยันรหัส PIN สำหรับแก้ไขก่อนบันทึก", 3200, "error");
       promptForEditPin();
-      return pin;
+      return { ok: false, pin };
     }
     const data = await res.json();
     if (data.ok && data.pin) {
       const idx = state.pins.findIndex((p) => p.id === data.pin.id);
       if (idx >= 0) state.pins[idx] = data.pin;
       saveLocalCache();
-      return data.pin;
+      return { ok: true, pin: data.pin };
     }
+    return { ok: false, pin };
   } catch (err) {
     console.error(err);
-    showToast("บันทึกคลาวด์ไม่สำเร็จ เก็บสำรองในเครื่องแล้ว");
+    showToast("บันทึกคลาวด์ไม่สำเร็จ เก็บสำรองในเครื่องแล้ว", 3200, "error");
+    return { ok: false, pin };
   }
-  return pin;
 }
 
 async function deletePinFromBackend(id) {
@@ -457,6 +500,8 @@ function buildKioskIcon(pin) {
 
   const html = `
     <div class="kiosk-station status-${escapeHtml(pin.status || "pending")} ${selectedClass}" style="${styleVars}">
+      <span class="kiosk-ripple"></span>
+      <span class="kiosk-ripple kiosk-ripple-2"></span>
       <div class="kiosk-chassis" style="transform: rotate(${angle}deg);">
         <div class="kiosk-front-bar" title="ด้านหน้าตู้"></div>
         <div class="kiosk-front-arrow"></div>
@@ -761,43 +806,28 @@ async function handleMapClick(e) {
   }
 }
 
-function isNoiseDimensionLabel(label) {
-  const s = label.trim();
-  if (s.length < 3) return true;
-  if (/^[\d.,\s+\-xX×*/()\[\]mM%°]+$/.test(s)) return true;
-  if (/^(SQFT|CROWD AREA|UNITS|\+?[HM]\s*[\d.]+|\d+\s*m\s*x\s*\d+)/i.test(s)) return true;
-  if (/(SQFT|CROWD AREA|UNITS)/i.test(s)) return true;
-  return false;
+function resolveMajorLocationCoords(loc) {
+  if (state.searchLabels.length > 0 && loc.query) {
+    const match = state.searchLabels.find((item) =>
+      item.label.toLowerCase().includes(loc.query)
+    );
+    if (match) return { x: match.x, y: match.y };
+  }
+  return { x: loc.x, y: loc.y };
 }
 
 function findNearestMapZone(x, y) {
-  // First prefer curated major zones/stages within 2200px
-  let bestCurated = null;
-  let bestCuratedDist = Infinity;
-  for (const cz of CURATED_ZONES) {
-    const match = state.searchLabels.find((item) => item.label.toLowerCase().includes(cz.query));
-    if (!match) continue;
-    const d = Math.hypot(match.x - x, match.y - y);
-    if (d < bestCuratedDist && d < 2000) {
-      bestCuratedDist = d;
-      bestCurated = cz.name;
-    }
-  }
-
-  let best = null;
+  let bestName = "";
   let bestDist = Infinity;
-  for (const item of state.searchLabels) {
-    if (isNoiseDimensionLabel(item.label)) continue;
-    const d = Math.hypot(item.x - x, item.y - y);
-    if (d < bestDist && d < 1200) {
+  for (const loc of MAJOR_LOCATIONS) {
+    const pt = resolveMajorLocationCoords(loc);
+    const d = Math.hypot(pt.x - x, pt.y - y);
+    if (d < bestDist) {
       bestDist = d;
-      best = item.label;
+      bestName = loc.name;
     }
   }
-  if (best && (!bestCurated || bestDist < bestCuratedDist * 0.65)) {
-    return best;
-  }
-  return bestCurated || best || "";
+  return bestName;
 }
 
 function selectPin(id) {
@@ -928,7 +958,10 @@ function renderInspector() {
 
       <div class="field">
         <label for="fZone">โซน / จุดอ้างอิง</label>
-        <input type="text" id="fZone" value="${escapeHtml(pin.zone || "")}" placeholder="เช่น ข้างบูธ Sponsor / หน้า kineticFIELD" />
+        <div class="zone-input-row">
+          <input type="text" id="fZone" value="${escapeHtml(pin.zone || "")}" placeholder="เช่น stereoBLOOM / kineticFIELD" />
+          <button type="button" id="detectZoneBtn" class="icon-btn" title="ดึงจุดอ้างอิงจากโลเคชั่นใหญ่ใกล้เคียง" aria-label="ดึงจุดอ้างอิงจากโลเคชั่นใหญ่ใกล้เคียง">${ICONS.locate}</button>
+        </div>
       </div>
 
       <div class="field">
@@ -996,8 +1029,11 @@ function renderInspector() {
         <input type="text" id="nTitle" value="${escapeHtml(pin.title || "")}" placeholder="เช่น จุดดึงไฟ 220V / พื้นที่น้ำขัง" />
       </div>
       <div class="field">
-        <label for="nZone">โซนใกล้เคียง</label>
-        <input type="text" id="nZone" value="${escapeHtml(pin.zone || "")}" />
+        <label for="nZone">โซน / จุดอ้างอิง</label>
+        <div class="zone-input-row">
+          <input type="text" id="nZone" value="${escapeHtml(pin.zone || "")}" placeholder="เช่น stereoBLOOM / kineticFIELD" />
+          <button type="button" id="detectZoneBtn" class="icon-btn" title="ดึงจุดอ้างอิงจากโลเคชั่นใหญ่ใกล้เคียง" aria-label="ดึงจุดอ้างอิงจากโลเคชั่นใหญ่ใกล้เคียง">${ICONS.locate}</button>
+        </div>
       </div>
       <div class="field">
         <label for="nNotes">รายละเอียดหมายเหตุ</label>
@@ -1122,16 +1158,43 @@ function bindKioskEditorEvents(pin) {
     scheduleAutoSave(pin);
   });
 
+  const detectZoneBtn = document.getElementById("detectZoneBtn");
+  if (detectZoneBtn) {
+    detectZoneBtn.addEventListener("click", () => {
+      const detected = findNearestMapZone(pin.x, pin.y);
+      zoneInput.value = detected;
+      pin.zone = detected;
+      scheduleAutoSave(pin);
+      if (detected) showToast(`จุดอ้างอิงใกล้เคียง: ${detected}`, 2000);
+    });
+  }
+
   notesInput.addEventListener("input", () => {
     pin.notes = notesInput.value;
     scheduleAutoSave(pin);
   });
 
-  document.getElementById("savePinBtn").addEventListener("click", async () => {
+  document.getElementById("savePinBtn").addEventListener("click", async (e) => {
+    const saveBtn = e.currentTarget;
     flushSaveTimer(pin.id);
-    await persistPin(pin);
-    updateStatsAndLists();
-    showToast(`บันทึกตู้ ${pin.machineNo || ""} เรียบร้อย`);
+    saveBtn.disabled = true;
+    saveBtn.textContent = "กำลังบันทึก...";
+    const res = await persistPin(pin);
+    saveBtn.disabled = false;
+    if (res && res.ok) {
+      updateStatsAndLists();
+      showToast(`บันทึกตู้ ${pin.machineNo || ""} เรียบร้อยแล้ว`, 3200, "success");
+      saveBtn.classList.add("is-saved");
+      saveBtn.innerHTML = `${ICONS.check} บันทึกแล้ว!`;
+      setTimeout(() => {
+        if (!document.body.contains(saveBtn)) return;
+        saveBtn.classList.remove("is-saved");
+        saveBtn.innerHTML = `${ICONS.save} บันทึกข้อมูล`;
+      }, 1800);
+    } else {
+      saveBtn.innerHTML = `${ICONS.save} บันทึกข้อมูล`;
+      showToast("บันทึกข้อมูลไม่สำเร็จ กรุณาลองใหม่", 3200, "error");
+    }
   });
 
   document.getElementById("deletePinBtn").addEventListener("click", async () => {
@@ -1168,16 +1231,42 @@ function bindNoteEditorEvents(pin) {
     pin.zone = zoneIn.value;
     scheduleAutoSave(pin);
   });
+  const detectZoneBtn = document.getElementById("detectZoneBtn");
+  if (detectZoneBtn) {
+    detectZoneBtn.addEventListener("click", () => {
+      const detected = findNearestMapZone(pin.x, pin.y);
+      zoneIn.value = detected;
+      pin.zone = detected;
+      scheduleAutoSave(pin);
+      if (detected) showToast(`จุดอ้างอิงใกล้เคียง: ${detected}`, 2000);
+    });
+  }
   notesIn.addEventListener("input", () => {
     pin.notes = notesIn.value;
     scheduleAutoSave(pin);
   });
 
-  document.getElementById("savePinBtn").addEventListener("click", async () => {
+  document.getElementById("savePinBtn").addEventListener("click", async (e) => {
+    const saveBtn = e.currentTarget;
     flushSaveTimer(pin.id);
-    await persistPin(pin);
-    updateStatsAndLists();
-    showToast("บันทึกหมายเหตุเรียบร้อย");
+    saveBtn.disabled = true;
+    saveBtn.textContent = "กำลังบันทึก...";
+    const res = await persistPin(pin);
+    saveBtn.disabled = false;
+    if (res && res.ok) {
+      updateStatsAndLists();
+      showToast("บันทึกหมายเหตุเรียบร้อยแล้ว", 3200, "success");
+      saveBtn.classList.add("is-saved");
+      saveBtn.innerHTML = `${ICONS.check} บันทึกแล้ว!`;
+      setTimeout(() => {
+        if (!document.body.contains(saveBtn)) return;
+        saveBtn.classList.remove("is-saved");
+        saveBtn.innerHTML = `${ICONS.save} บันทึกหมายเหตุ`;
+      }, 1800);
+    } else {
+      saveBtn.innerHTML = `${ICONS.save} บันทึกหมายเหตุ`;
+      showToast("บันทึกหมายเหตุไม่สำเร็จ กรุณาลองใหม่", 3200, "error");
+    }
   });
   document.getElementById("deletePinBtn").addEventListener("click", async () => {
     if (!confirm(`ต้องการลบหมายเหตุ "${pin.title || ""}" ใช่ไหม?`)) return;
@@ -1566,7 +1655,7 @@ function wireUI() {
   }
 
   document.getElementById("themeToggleBtn").addEventListener("click", () => {
-    applyTheme(state.theme === "light" ? "dark" : "light");
+    applyTheme(state.theme === "light" ? "dark" : "light", true);
   });
   document.getElementById("modeToggleBtn").addEventListener("click", () => toggleEditMode());
   document.getElementById("shareBtn").addEventListener("click", () => copyShareUrl(true));
@@ -1661,13 +1750,13 @@ function switchSidebarTab(tab) {
 }
 
 async function boot() {
-  let savedTheme = "dark";
+  let savedTheme = "light";
   try {
-    savedTheme = localStorage.getItem(THEME_STORAGE_KEY) === "light" ? "light" : "dark";
+    savedTheme = localStorage.getItem(THEME_STORAGE_KEY) === "dark" ? "dark" : "light";
   } catch {
-    savedTheme = "dark";
+    savedTheme = "light";
   }
-  applyTheme(savedTheme);
+  applyTheme(savedTheme, false);
   wireUI();
   await Promise.all([initMap(), initBackend()]);
   await fetchPinsFromBackend();
