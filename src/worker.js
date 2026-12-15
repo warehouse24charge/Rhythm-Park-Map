@@ -165,41 +165,6 @@ export default {
           return json({ ok: true, pins });
         }
 
-        // Read-only machine serial autocomplete from 24charge-db machine_registry
-        if (url.pathname === "/api/machines" && request.method === "GET") {
-          if (!checkEditAuth(request, env)) {
-            return json({ ok: false, error: "Unauthorized" }, 401);
-          }
-          const q = (url.searchParams.get("q") || "").trim();
-          try {
-            let stmt;
-            if (q) {
-              const like = `%${q}%`;
-              stmt = env.DB
-                .prepare(
-                  `SELECT charging_sn, model_sku, model_name, status
-                   FROM machine_registry
-                   WHERE charging_sn LIKE ? OR model_name LIKE ? OR model_sku LIKE ?
-                   ORDER BY charging_sn ASC
-                   LIMIT 30`
-                )
-                .bind(like, like, like);
-            } else {
-              stmt = env.DB
-                .prepare(
-                  `SELECT charging_sn, model_sku, model_name, status
-                   FROM machine_registry
-                   ORDER BY charging_sn ASC
-                   LIMIT 50`
-                );
-            }
-            const { results } = await stmt.all();
-            return json({ ok: true, machines: results || [] });
-          } catch {
-            return json({ ok: true, machines: [] });
-          }
-        }
-
         if (!checkEditAuth(request, env)) {
           return json({ ok: false, error: "Invalid or missing edit PIN" }, 401);
         }

@@ -6,10 +6,35 @@ import puppeteer from 'puppeteer-core';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
-const PDF_PATH = path.join(ROOT_DIR, 'THAIEDIT_EDCTH 2026_SPONSOR_20261201.pdf');
 const PDFJS_DIR = path.join(ROOT_DIR, 'node_modules', 'pdfjs-dist');
 const CHUNKS_DIR = path.join(ROOT_DIR, '.build-chunks');
 const SEARCH_OUT = path.join(ROOT_DIR, 'public', 'data', 'map-search.json');
+
+function resolvePdfPath() {
+  const cliArg = process.argv[2];
+  if (cliArg) {
+    const resolved = path.resolve(ROOT_DIR, cliArg);
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`PDF file not found: ${resolved}`);
+    }
+    return resolved;
+  }
+  const candidates = fs
+    .readdirSync(ROOT_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.pdf'))
+    .map((entry) => {
+      const fullPath = path.join(ROOT_DIR, entry.name);
+      return { fullPath, mtimeMs: fs.statSync(fullPath).mtimeMs };
+    })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  if (candidates.length === 0) {
+    throw new Error(`No PDF file found in ${ROOT_DIR}`);
+  }
+  return candidates[0].fullPath;
+}
+
+const PDF_PATH = resolvePdfPath();
+console.log('Selected PDF:', path.basename(PDF_PATH));
 
 const TARGET_WIDTH = 16384;
 const COLS = 2;
@@ -205,6 +230,7 @@ window.__ready = true;
     const chunkH = Math.ceil(info.fullH / ROWS);
 
     const meta = {
+      sourcePdf: path.basename(PDF_PATH),
       fullW: info.fullW,
       fullH: info.fullH,
       cols: COLS,

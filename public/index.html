@@ -7,6 +7,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("rhythm_park_theme");
+        document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -48,6 +58,15 @@
 
     <!-- Mode & Share Toolbar -->
     <div class="action-cluster">
+      <button id="themeToggleBtn" class="icon-btn theme-btn" title="สลับเป็นโหมดกลางวัน" aria-label="สลับโหมดกลางวัน / กลางคืน">
+        <span id="themeIcon" class="btn-icon">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+        </span>
+      </button>
+
       <button id="modeToggleBtn" class="mode-btn" title="สลับระหว่างโหมดดูอย่างเดียวและโหมดแก้ไข">
         <span id="modeIcon" class="btn-icon">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -161,7 +180,7 @@
         </label>
         <label class="toggle-row">
           <input type="checkbox" id="showLabelsToggle" checked />
-          <span>แสดงป้ายชื่อบนหมุดตลอดเวลา</span>
+          <span>แสดงหัวข้อหมายเหตุบนหมุดตลอดเวลา</span>
         </label>
         <label class="toggle-row">
           <input type="checkbox" id="showNotesToggle" checked />

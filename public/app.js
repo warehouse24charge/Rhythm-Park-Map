@@ -14,6 +14,8 @@ const ICONS = {
   obstacle: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
   landmark: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.33-6-11a6 6 0 1 1 12 0c0 5.67-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>`,
   wrench: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`,
+  sun: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
+  moon: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
 };
 
 const STATUS_META = {
@@ -75,6 +77,7 @@ const CURATED_ZONES = [
 ];
 
 const LOCAL_STORAGE_KEY = "rhythm_park_24charge_pins_v1";
+const THEME_STORAGE_KEY = "rhythm_park_theme";
 
 const state = {
   mapInfo: null,
@@ -82,6 +85,7 @@ const state = {
   pins: [],
   selectedId: null,
   isEditMode: false,
+  theme: "dark",
   activeTool: "select", // 'select' | 'kiosk' | 'note'
   activeFilter: "all", // 'all' | 'installed' | 'pending' | 'unavailable' | 'issue' | 'notes'
   activeTab: "kiosks", // 'kiosks' | 'notes' | 'tools'
@@ -98,6 +102,27 @@ const state = {
 };
 
 let map = null;
+
+function applyTheme(theme) {
+  const next = theme === "light" ? "light" : "dark";
+  state.theme = next;
+  document.documentElement.setAttribute("data-theme", next);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, next);
+  } catch {
+    // ignore storage errors
+  }
+  const btn = document.getElementById("themeToggleBtn");
+  const icon = document.getElementById("themeIcon");
+  if (icon) {
+    icon.innerHTML = next === "light" ? ICONS.moon : ICONS.sun;
+  }
+  if (btn) {
+    const label = next === "light" ? "สลับเป็นโหมดกลางคืน" : "สลับเป็นโหมดกลางวัน";
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+  }
+}
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -282,14 +307,14 @@ async function deletePinFromBackend(id) {
 // ======================================================
 async function initMap() {
   const [infoRes, searchRes] = await Promise.all([
-    fetch("/data/map-info.json"),
-    fetch("/data/map-search.json"),
+    fetch("/data/map-info.json", { cache: "no-store" }),
+    fetch("/data/map-search.json", { cache: "no-store" }),
   ]);
   state.mapInfo = await infoRes.json();
   const searchJson = await searchRes.json();
   state.searchLabels = Array.isArray(searchJson.items) ? searchJson.items : [];
 
-  const { width, height, tileSize, minZoom, maxNativeZoom, maxZoom } = state.mapInfo;
+  const { width, height, tileSize, minZoom, maxNativeZoom, maxZoom, tileVersion } = state.mapInfo;
 
   map = L.map("map", {
     crs: L.CRS.Simple,
@@ -310,8 +335,9 @@ async function initMap() {
   const sw = map.unproject([0, height], maxNativeZoom);
   const ne = map.unproject([width, 0], maxNativeZoom);
   const bounds = L.latLngBounds(sw, ne);
+  const tileVer = tileVersion ? `?v=${encodeURIComponent(tileVersion)}` : "";
 
-  L.tileLayer("/tiles/{z}/{x}/{y}.webp", {
+  L.tileLayer(`/tiles/{z}/{x}/{y}.webp${tileVer}`, {
     tileSize,
     minZoom,
     maxNativeZoom,
@@ -421,12 +447,13 @@ function buildKioskIcon(pin) {
   const fontSize = Math.min(13, Math.max(6, Math.round(w * 0.21)));
   const showInnerText = w >= 24;
 
-  const showFloatingTag = (state.showLabels && w >= 24) || pin.id === state.selectedId;
+  const showFloatingTag = pin.id === state.selectedId;
+  const tagOffset = arrowH + frontH + 6;
   const tagHtml = showFloatingTag
     ? `<div class="kiosk-floating-tag">${escapeHtml(machineNo)} · ${escapeHtml(status.short)}</div>`
     : "";
 
-  const styleVars = `--kiosk-border:${borderW}px;--kiosk-front-h:${frontH}px;--kiosk-arrow-w:${arrowW}px;--kiosk-arrow-h:${arrowH}px;--kiosk-arrow-top:${arrowTop}px;--kiosk-font:${fontSize}px;`;
+  const styleVars = `--kiosk-border:${borderW}px;--kiosk-front-h:${frontH}px;--kiosk-arrow-w:${arrowW}px;--kiosk-arrow-h:${arrowH}px;--kiosk-arrow-top:${arrowTop}px;--kiosk-tag-offset:${tagOffset}px;--kiosk-font:${fontSize}px;`;
 
   const html = `
     <div class="kiosk-station status-${escapeHtml(pin.status || "pending")} ${selectedClass}" style="${styleVars}">
@@ -597,7 +624,7 @@ function getHandleLatLngForKiosk(pin) {
   const centerPt = map.latLngToLayerPoint(pxToLatLng(pin.x, pin.y));
   const { h } = getKioskPixelDimensions(pin);
   const rad = (normalizeAngle(pin.angle) * Math.PI) / 180;
-  const dist = Math.max(42, h / 2 + 28);
+  const dist = Math.max(50, h / 2 + 36);
   const hx = centerPt.x + Math.sin(rad) * dist;
   const hy = centerPt.y - Math.cos(rad) * dist;
   return map.layerPointToLatLng([hx, hy]);
@@ -678,7 +705,10 @@ function suggestNextMachineNo() {
 }
 
 async function handleMapClick(e) {
-  if (!state.isEditMode || state.activeTool === "select") return;
+  if (!state.isEditMode || state.activeTool === "select") {
+    if (state.selectedId) closeInspector();
+    return;
+  }
 
   const { x, y } = latLngToPx(e.latlng);
   if (x < 0 || y < 0 || x > state.mapInfo.width || y > state.mapInfo.height) {
@@ -850,9 +880,8 @@ function renderInspector() {
 
     body.innerHTML = `
       <div class="field">
-        <label for="fMachineNo">หมายเลขเครื่อง (24charge) — พิมพ์ค้นหาจากฐานข้อมูลได้</label>
-        <input type="text" id="fMachineNo" list="machineSnList" value="${escapeHtml(pin.machineNo || "")}" placeholder="เช่น 24C-01 หรือ 24CHARGE000000..." autocomplete="off" />
-        <datalist id="machineSnList"></datalist>
+        <label for="fMachineNo">หมายเลขเครื่อง (24CHARGE)</label>
+        <input type="text" id="fMachineNo" value="${escapeHtml(pin.machineNo || "")}" placeholder="เช่น 24C-01, 001..." autocomplete="off" />
       </div>
 
       <div class="field">
@@ -883,7 +912,7 @@ function renderInspector() {
             </div>
             <div class="rotation-sliders">
               <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-                <span id="angleText" style="font-size:12px;font-weight:700;color:#38bdf8;">${escapeHtml(angleToCompassText(pin.angle))}</span>
+                <span id="angleText" style="font-size:12px;font-weight:700;color:var(--accent-text);">${escapeHtml(angleToCompassText(pin.angle))}</span>
                 <input type="number" id="fAngleNum" min="0" max="359" value="${normalizeAngle(pin.angle)}" style="width:64px;padding:4px 6px;font-size:12px;" />
               </div>
               <input type="range" id="fAngleRange" min="0" max="359" value="${normalizeAngle(pin.angle)}" />
@@ -918,8 +947,8 @@ function renderInspector() {
     // Note Pin Inspector
     const cat = NOTE_CATEGORIES[pin.category] || NOTE_CATEGORIES.general;
     badge.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;">${cat.icon} ${escapeHtml(cat.label)}</span>`;
-    badge.style.background = "rgba(59, 130, 246, 0.22)";
-    badge.style.color = "#93c5fd";
+    badge.style.background = "var(--note-badge-bg)";
+    badge.style.color = "var(--note-badge-text)";
     titleEl.textContent = pin.title || "หมายเหตุบนแผนที่";
 
     if (!state.isEditMode) {
@@ -1032,37 +1061,11 @@ function bindKioskEditorEvents(pin) {
     else scheduleAutoSave(pin);
   };
 
-  let machineQueryTimer = null;
-  let machineCache = new Map();
-
-  async function refreshMachineAutocomplete(q = "") {
-    if (!state.cloudEnabled) return;
-    try {
-      const res = await fetch(`/api/machines?q=${encodeURIComponent(q)}`, { headers: apiHeaders() });
-      if (!res.ok) return;
-      const data = await res.json();
-      const list = document.getElementById("machineSnList");
-      if (!list || !Array.isArray(data.machines)) return;
-      list.innerHTML = data.machines
-        .map((m) => {
-          machineCache.set(m.charging_sn, m);
-          const desc = m.model_name || m.model_sku || "";
-          return `<option value="${escapeHtml(m.charging_sn)}">${escapeHtml(desc)}</option>`;
-        })
-        .join("");
-    } catch {
-      // ignore optional autocomplete error
-    }
-  }
-  refreshMachineAutocomplete("");
-
   machineInput.addEventListener("input", () => {
     pin.machineNo = machineInput.value;
     document.getElementById("inspectorTitle").textContent = `ตู้เช่า ${pin.machineNo || "-"}`;
     updateSinglePinMarker(pin);
     scheduleAutoSave(pin);
-    clearTimeout(machineQueryTimer);
-    machineQueryTimer = setTimeout(() => refreshMachineAutocomplete(machineInput.value.trim()), 250);
   });
 
   document.querySelectorAll("#statusPicker .status-option-btn").forEach((btn) => {
@@ -1433,7 +1436,7 @@ function setupSearch() {
     }
 
     if (!matches.length) {
-      resultsEl.innerHTML = `<div style="padding:10px;color:#94a3b8;font-size:12.5px;">ไม่พบ "${escapeHtml(input.value)}"</div>`;
+      resultsEl.innerHTML = `<div style="padding:10px;color:var(--text-muted);font-size:12.5px;">ไม่พบ "${escapeHtml(input.value)}"</div>`;
       resultsEl.classList.remove("hidden");
       return;
     }
@@ -1562,6 +1565,9 @@ function wireUI() {
     document.body.classList.add("sidebar-collapsed");
   }
 
+  document.getElementById("themeToggleBtn").addEventListener("click", () => {
+    applyTheme(state.theme === "light" ? "dark" : "light");
+  });
   document.getElementById("modeToggleBtn").addEventListener("click", () => toggleEditMode());
   document.getElementById("shareBtn").addEventListener("click", () => copyShareUrl(true));
   document.getElementById("copyViewLinkBtn").addEventListener("click", () => copyShareUrl(true));
@@ -1655,6 +1661,13 @@ function switchSidebarTab(tab) {
 }
 
 async function boot() {
+  let savedTheme = "dark";
+  try {
+    savedTheme = localStorage.getItem(THEME_STORAGE_KEY) === "light" ? "light" : "dark";
+  } catch {
+    savedTheme = "dark";
+  }
+  applyTheme(savedTheme);
   wireUI();
   await Promise.all([initMap(), initBackend()]);
   await fetchPinsFromBackend();

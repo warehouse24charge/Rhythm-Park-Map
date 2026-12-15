@@ -1,6 +1,8 @@
 import json
 import math
 import os
+import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 from PIL import Image
 
@@ -25,6 +27,8 @@ def main():
     print(f"Map {full_w}x{full_h} -> tileSize={TILE_SIZE}, maxZoom={max_zoom}")
 
     Image.MAX_IMAGE_PIXELS = None
+    if TILES_DIR.exists():
+        shutil.rmtree(TILES_DIR)
     full_img = Image.new("RGB", (full_w, full_h), (255, 255, 255))
 
     for ch in meta["chunks"]:
@@ -75,6 +79,8 @@ def main():
         json.dumps(
             {
                 "title": "Rhythm Park (EDC Thailand 2026) — 24charge Site Map",
+                "sourcePdf": meta.get("sourcePdf", ""),
+                "tileVersion": datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S"),
                 "width": full_w,
                 "height": full_h,
                 "tileSize": TILE_SIZE,
