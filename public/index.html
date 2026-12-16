@@ -29,6 +29,10 @@
   <!-- Map Canvas -->
   <div id="map"></div>
 
+  <!-- Top Pin Detail Card & Stacked Cluster Picker -->
+  <div id="pinDetailCard" class="pin-detail-card hidden" role="dialog" aria-label="รายละเอียดหมุด"></div>
+  <div id="clusterPicker" class="cluster-picker hidden" role="dialog" aria-label="รายการหมุดที่ซ้อนกัน"></div>
+
   <!-- Top Floating Navigation & Toolbar -->
   <header class="top-bar">
     <div class="brand-cluster">
@@ -184,7 +188,7 @@
         </label>
         <label class="toggle-row">
           <input type="checkbox" id="showLabelsToggle" checked />
-          <span>แสดงหัวข้อหมายเหตุบนหมุดตลอดเวลา</span>
+          <span>แสดงหมายเลขเครื่อง / หัวข้อบนหมุดตลอดเวลา</span>
         </label>
         <label class="toggle-row">
           <input type="checkbox" id="showNotesToggle" checked />
@@ -246,6 +250,7 @@
     </div>
 
     <div id="inspectorBody" class="inspector-body"></div>
+    <div id="inspectorFooter" class="inspector-footer hidden"></div>
   </aside>
 
   <!-- Map Bottom-Right Controls -->

@@ -18,6 +18,7 @@ const ICONS = {
   moon: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
   locate: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`,
   logout: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
+  close: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
 };
 
 const STATUS_META = {
@@ -119,6 +120,9 @@ const state = {
   searchLabels: [],
   pins: [],
   selectedId: null,
+  detailPinId: null,
+  editingPinId: null,
+  draggingPinId: null,
   isEditMode: false,
   isAdmin: false,
   theme: "light",
@@ -131,6 +135,9 @@ const state = {
   editProtected: true,
   adminToken: loadAdminToken(),
   markersById: new Map(),
+  clusterMarkers: [],
+  clusterPickerPins: null,
+  clusterPickerLatLng: null,
   pulseMarker: null,
   saveTimers: new Map(),
 };
@@ -434,6 +441,11 @@ async function initMap() {
   map.fitBounds(bounds);
 
   map.on("zoom zoomend", updateZoomReadout);
+  map.on("zoomend", renderMarkers);
+  map.on("move zoom moveend zoomend resize", () => {
+    positionPinDetailCard();
+    positionClusterPicker();
+  });
   map.on("click", handleMapClick);
   updateZoomReadout();
   buildQuickZoneChips();
@@ -491,15 +503,15 @@ function flashPulseAt(latlng) {
 }
 
 // ======================================================
-// Marker Rendering (Teardrop Lightning Kiosk + Note Pins)
+// Marker Rendering, Clustering, Focus & Top Detail Card
 // ======================================================
 function buildKioskIcon(pin) {
-  const status = STATUS_META[pin.status] || STATUS_META.pending;
   const selectedClass = pin.id === state.selectedId ? "is-selected" : "";
-  const machineNo = escapeHtml(pin.machineNo || "24C");
-  const showFloatingTag = pin.id === state.selectedId;
+  const detailOpenClass = pin.id === state.detailPinId ? "has-detail-open" : "";
+  const machineNo = escapeHtml((pin.machineNo || "").trim() || "ยังไม่ระบุ");
+  const showFloatingTag = state.showLabels || pin.id === state.selectedId;
   const tagHtml = showFloatingTag
-    ? `<div class="kiosk-floating-tag">${escapeHtml(machineNo)} · ${escapeHtml(status.short)}</div>`
+    ? `<div class="kiosk-floating-tag">${machineNo}</div>`
     : "";
 
   return L.divIcon({
@@ -510,7 +522,7 @@ function buildKioskIcon(pin) {
       <div class="kiosk-pin-root">
         <span class="kiosk-ripple"></span>
         <span class="kiosk-ripple kiosk-ripple-2"></span>
-        <div class="kiosk-pin status-${escapeHtml(pin.status || "pending")} ${selectedClass}">
+        <div class="kiosk-pin status-${escapeHtml(pin.status || "pending")} ${selectedClass} ${detailOpenClass}">
           <div class="kiosk-pin-head">
             <span>${ICONS.bolt}</span>
           </div>
@@ -524,6 +536,7 @@ function buildKioskIcon(pin) {
 function buildNoteIcon(pin) {
   const cat = NOTE_CATEGORIES[pin.category] || NOTE_CATEGORIES.general;
   const selectedClass = pin.id === state.selectedId ? "is-selected" : "";
+  const detailOpenClass = pin.id === state.detailPinId ? "has-detail-open" : "";
   const title = escapeHtml(pin.title || "หมายเหตุ");
   const labelHtml = state.showLabels || pin.id === state.selectedId
     ? `<div class="note-pin-label">${title}</div>`
@@ -534,7 +547,7 @@ function buildNoteIcon(pin) {
     iconSize: [32, 32],
     iconAnchor: [16, 16],
     html: `
-      <div class="note-pin ${selectedClass}">
+      <div class="note-pin ${selectedClass} ${detailOpenClass}">
         <div class="note-pin-head" style="background: ${cat.color};">
           <span>${cat.icon}</span>
         </div>
@@ -554,22 +567,170 @@ function isPinVisible(pin) {
   return pin.status === state.activeFilter;
 }
 
-function renderMarkers() {
-  const canDrag = state.isEditMode && state.isAdmin;
-  const visibleIds = new Set();
-  for (const pin of state.pins) {
-    if (isPinVisible(pin)) visibleIds.add(pin.id);
+const CLUSTER_RADIUS_PX = 38;
+
+function computeClusters(pins, zoom) {
+  if (!map || !state.mapInfo || !pins.length) return [];
+  const radius = zoom >= state.mapInfo.maxZoom - 0.1 ? 14 : CLUSTER_RADIUS_PX;
+  const pts = pins.map((pin) => {
+    const sp = map.project(pxToLatLng(pin.x, pin.y), zoom);
+    return { pin, sx: sp.x, sy: sp.y };
+  });
+
+  const used = new Set();
+  const clusters = [];
+
+  for (let i = 0; i < pts.length; i++) {
+    if (used.has(i)) continue;
+    used.add(i);
+    const group = [pts[i]];
+    let cx = pts[i].sx;
+    let cy = pts[i].sy;
+
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let j = 0; j < pts.length; j++) {
+        if (used.has(j)) continue;
+        if (Math.hypot(pts[j].sx - cx, pts[j].sy - cy) <= radius) {
+          used.add(j);
+          group.push(pts[j]);
+          cx = group.reduce((s, item) => s + item.sx, 0) / group.length;
+          cy = group.reduce((s, item) => s + item.sy, 0) / group.length;
+          changed = true;
+        }
+      }
+    }
+
+    const members = group.map((g) => g.pin);
+    const meanX = members.reduce((s, m) => s + Number(m.x || 0), 0) / members.length;
+    const meanY = members.reduce((s, m) => s + Number(m.y || 0), 0) / members.length;
+    clusters.push({ members, x: meanX, y: meanY });
   }
 
+  return clusters;
+}
+
+function buildClusterIcon(members) {
+  const kiosks = members.filter((p) => p.kind === "kiosk");
+  let cls = "cluster-note";
+  let includeRipple = false;
+  if (kiosks.length > 0) {
+    includeRipple = true;
+    if (kiosks.some((k) => k.status === "issue")) {
+      cls = "cluster-issue";
+    } else {
+      const statuses = new Set(kiosks.map((k) => k.status || "pending"));
+      cls = statuses.size === 1 ? `cluster-${[...statuses][0]}` : "cluster-mixed";
+    }
+  }
+
+  const rippleHtml = includeRipple
+    ? '<span class="kiosk-ripple"></span><span class="kiosk-ripple kiosk-ripple-2"></span>'
+    : "";
+
+  return L.divIcon({
+    className: "cluster-marker-wrapper",
+    iconSize: [38, 38],
+    iconAnchor: [19, 19],
+    html: `
+      <div class="cluster-pin-root" data-cluster-count="${members.length}" title="${members.length} หมุดซ้อนกัน — คลิกเพื่อขยายดู">
+        ${rippleHtml}
+        <div class="cluster-pin ${cls}">
+          <div class="cluster-pin-head">
+            <span>${members.length}</span>
+          </div>
+        </div>
+      </div>
+    `,
+  });
+}
+
+function handleClusterClick(cluster) {
+  closePinDetailCard();
+  closeInspector();
+  closeClusterPicker();
+
+  const members = cluster.members;
+  const xs = members.map((p) => Number(p.x || 0));
+  const ys = members.map((p) => Number(p.y || 0));
+  const spanPx = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const centerLatLng = pxToLatLng(cluster.x, cluster.y);
+
+  if (spanPx < 8 || map.getZoom() >= state.mapInfo.maxZoom - 0.1) {
+    openClusterPicker(members, centerLatLng);
+    return;
+  }
+
+  if (spanPx <= 90) {
+    const neededZoom = state.mapInfo.maxNativeZoom + Math.ceil(Math.log2(52 / spanPx) * 4) / 4;
+    const targetZoom = Math.min(state.mapInfo.maxZoom, Math.max(map.getZoom() + 1.5, neededZoom));
+    map.flyTo(centerLatLng, targetZoom, { duration: 0.45 });
+    return;
+  }
+
+  const bounds = L.latLngBounds(members.map((p) => pxToLatLng(p.x, p.y))).pad(0.45);
+  const fitZoom = map.getBoundsZoom(bounds, false, L.point(90, 90));
+  if (fitZoom <= map.getZoom() + 0.25) {
+    map.flyTo(centerLatLng, Math.min(state.mapInfo.maxZoom, map.getZoom() + 1.5), { duration: 0.45 });
+  } else {
+    map.flyToBounds(bounds, {
+      maxZoom: state.mapInfo.maxNativeZoom,
+      padding: [90, 90],
+      duration: 0.45,
+    });
+  }
+}
+
+function renderMarkers() {
+  if (!map || !state.mapInfo) return;
+  const canDrag = state.isEditMode && state.isAdmin;
+
+  for (const cm of state.clusterMarkers) {
+    map.removeLayer(cm);
+  }
+  state.clusterMarkers = [];
+
+  const visiblePins = state.pins.filter((p) => isPinVisible(p));
+  const alwaysIndividual = [];
+  const clusterable = [];
+  for (const pin of visiblePins) {
+    if (pin.id === state.selectedId || pin.id === state.draggingPinId) {
+      alwaysIndividual.push(pin);
+    } else {
+      clusterable.push(pin);
+    }
+  }
+
+  const groups = computeClusters(clusterable, map.getZoom());
+  const individualPins = [...alwaysIndividual];
+
+  for (const group of groups) {
+    if (group.members.length === 1) {
+      individualPins.push(group.members[0]);
+      continue;
+    }
+    const clusterMarker = L.marker(pxToLatLng(group.x, group.y), {
+      icon: buildClusterIcon(group.members),
+      zIndexOffset: 500,
+    });
+    clusterMarker.on("click", (e) => {
+      L.DomEvent.stopPropagation(e);
+      handleClusterClick(group);
+    });
+    clusterMarker.addTo(map);
+    state.clusterMarkers.push(clusterMarker);
+  }
+
+  const individualIds = new Set(individualPins.map((p) => p.id));
   for (const [id, marker] of state.markersById.entries()) {
-    if (!visibleIds.has(id)) {
+    if (!individualIds.has(id)) {
       map.removeLayer(marker);
       state.markersById.delete(id);
     }
   }
 
-  for (const pin of state.pins) {
-    if (!visibleIds.has(pin.id)) continue;
+  for (const pin of individualPins) {
     const latlng = pxToLatLng(pin.x, pin.y);
     const icon = pin.kind === "note" ? buildNoteIcon(pin) : buildKioskIcon(pin);
 
@@ -578,7 +739,7 @@ function renderMarkers() {
       marker = L.marker(latlng, {
         icon,
         draggable: canDrag,
-        zIndexOffset: pin.kind === "kiosk" ? 300 : 100,
+        zIndexOffset: pin.id === state.selectedId ? 900 : pin.kind === "kiosk" ? 300 : 100,
       });
 
       marker.on("click", (e) => {
@@ -586,21 +747,28 @@ function renderMarkers() {
         selectPin(pin.id);
       });
 
+      marker.on("dragstart", () => {
+        state.draggingPinId = pin.id;
+      });
+
       marker.on("drag", () => {
-        if (pin.id === state.selectedId) {
-          const px = latLngToPx(marker.getLatLng());
-          pin.x = px.x;
-          pin.y = px.y;
+        const px = latLngToPx(marker.getLatLng());
+        pin.x = px.x;
+        pin.y = px.y;
+        if (pin.id === state.detailPinId) {
+          positionPinDetailCard();
         }
       });
 
       marker.on("dragend", async () => {
+        state.draggingPinId = null;
         const px = latLngToPx(marker.getLatLng());
         pin.x = px.x;
         pin.y = px.y;
         const res = await persistPin(pin);
         if (res && res.ok) {
           showToast("อัปเดตตำแหน่งแล้ว", 2400, "success");
+          renderMarkers();
           renderPinLists();
         }
       });
@@ -645,7 +813,9 @@ function suggestNextMachineNo() {
 
 async function handleMapClick(e) {
   if (!state.isEditMode || !state.isAdmin || state.activeTool === "select") {
-    if (state.selectedId) closeInspector();
+    if (state.selectedId || state.detailPinId || state.editingPinId || state.clusterPickerLatLng) {
+      closeAllPinOverlays();
+    }
     return;
   }
 
@@ -673,7 +843,7 @@ async function handleMapClick(e) {
     setActiveTool("select");
     const res = await persistPin(newKiosk);
     if (res && res.ok) {
-      selectPin(newKiosk.id);
+      openPinEditor(newKiosk.id);
       updateStatsAndLists();
       showToast(`วางตู้ ${newKiosk.machineNo} แล้ว`, 2600, "success");
     }
@@ -694,7 +864,7 @@ async function handleMapClick(e) {
     setActiveTool("select");
     const res = await persistPin(newNote);
     if (res && res.ok) {
-      selectPin(newNote.id);
+      openPinEditor(newNote.id);
       updateStatsAndLists();
       showToast("ปักหมุดหมายเหตุแล้ว", 2600, "success");
     }
@@ -725,16 +895,292 @@ function findNearestMapZone(x, y) {
   return bestName;
 }
 
-function selectPin(id) {
+function isDesktopSidebarOpen() {
+  const sidebar = document.getElementById("sidebar");
+  return window.innerWidth > 820 && sidebar && !sidebar.classList.contains("collapsed");
+}
+
+function focusPinForDetail(pin) {
+  const targetZoom = state.mapInfo.maxNativeZoom;
+  const mapSize = map.getSize();
+  const dx = isDesktopSidebarOpen() ? 166 : 0;
+  const dy = Math.round(Math.min(155, Math.max(100, mapSize.y * 0.16)));
+  const pinPoint = map.project(pxToLatLng(pin.x, pin.y), targetZoom);
+  const centerLatLng = map.unproject(L.point(pinPoint.x - dx, pinPoint.y - dy), targetZoom);
+  map.flyTo(centerLatLng, targetZoom, { duration: 0.5, easeLinearity: 0.25 });
+}
+
+function positionFloatingBox(boxEl, latlng, offsetY = 40) {
+  if (!boxEl || !latlng || !map) return;
+  const pt = map.latLngToContainerPoint(latlng);
+  const viewW = window.innerWidth;
+  const viewH = window.innerHeight;
+  const boxW = boxEl.offsetWidth || Math.min(320, viewW - 24);
+  const boxH = boxEl.offsetHeight || 220;
+
+  if (pt.x < -80 || pt.x > viewW + 80 || pt.y < -80 || pt.y > viewH + 80) {
+    boxEl.classList.add("card-hidden-offscreen");
+    return;
+  }
+  boxEl.classList.remove("card-hidden-offscreen");
+
+  const minLeft = (isDesktopSidebarOpen() ? 344 : 12) + boxW / 2;
+  const maxLeft = viewW - 12 - boxW / 2;
+  const clampedLeft = maxLeft >= minLeft
+    ? Math.max(minLeft, Math.min(maxLeft, pt.x))
+    : viewW / 2;
+  const desiredTop = Math.max(boxH + 12, pt.y - offsetY);
+
+  boxEl.style.left = `${Math.round(clampedLeft)}px`;
+  boxEl.style.top = `${Math.round(desiredTop)}px`;
+
+  const arrow = boxEl.querySelector(".pin-detail-arrow");
+  if (arrow) {
+    const deltaX = pt.x - clampedLeft;
+    const arrowLeft = Math.max(20, Math.min(boxW - 20, boxW / 2 + deltaX));
+    arrow.style.left = `${Math.round(arrowLeft)}px`;
+  }
+}
+
+function positionPinDetailCard() {
+  if (!state.detailPinId) return;
+  const card = document.getElementById("pinDetailCard");
+  const pin = state.pins.find((p) => p.id === state.detailPinId);
+  if (!pin) {
+    closePinDetailCard();
+    return;
+  }
+  positionFloatingBox(card, pxToLatLng(pin.x, pin.y), 40);
+}
+
+function closePinDetailCard() {
+  state.detailPinId = null;
+  const card = document.getElementById("pinDetailCard");
+  if (card) {
+    card.classList.add("hidden");
+    card.classList.remove("card-hidden-offscreen");
+  }
+}
+
+function renderPinDetailCard() {
+  const card = document.getElementById("pinDetailCard");
+  if (!card) return;
+  const pin = state.pins.find((p) => p.id === state.detailPinId);
+  if (!pin) {
+    closePinDetailCard();
+    return;
+  }
+
+  let badgeHtml = "";
+  let badgeBg = "";
+  let badgeColor = "";
+  let titleText = "";
+  let editBtnHtml = "";
+
+  if (pin.kind === "kiosk") {
+    const st = STATUS_META[pin.status] || STATUS_META.pending;
+    badgeHtml = `${st.icon}<span>${escapeHtml(st.label)}</span>`;
+    badgeBg = st.bg;
+    badgeColor = st.color;
+    titleText = `หมายเลขเครื่อง: ${(pin.machineNo || "").trim() || "ยังไม่ระบุ"}`;
+    editBtnHtml = `<button type="button" id="detailEditBtn" class="primary-btn">${ICONS.edit} แก้ไขข้อมูลตู้</button>`;
+  } else {
+    const cat = NOTE_CATEGORIES[pin.category] || NOTE_CATEGORIES.general;
+    badgeHtml = `${cat.icon}<span>${escapeHtml(cat.label)}</span>`;
+    badgeBg = "var(--note-badge-bg)";
+    badgeColor = "var(--note-badge-text)";
+    titleText = pin.title || "หมายเหตุ";
+    if (state.isAdmin) {
+      editBtnHtml = `<button type="button" id="detailEditBtn" class="primary-btn">${ICONS.edit} แก้ไขหมายเหตุ</button>`;
+    }
+  }
+
+  const notesText = (pin.notes || "").trim();
+  const notesHtml = notesText
+    ? `<div class="detail-notes">${escapeHtml(notesText)}</div>`
+    : "";
+  const actionsHtml = editBtnHtml
+    ? `<div class="detail-actions">${editBtnHtml}</div>`
+    : "";
+
+  card.innerHTML = `
+    <div class="detail-head">
+      <span class="detail-badge" style="background:${badgeBg};color:${badgeColor};">${badgeHtml}</span>
+      <button type="button" id="closeDetailCardBtn" class="icon-btn detail-close-btn" title="ปิดรายละเอียด" aria-label="ปิดรายละเอียด">${ICONS.close}</button>
+    </div>
+    <h4 class="detail-title">${escapeHtml(titleText)}</h4>
+    <div class="detail-meta-list">
+      <div class="detail-meta-row">
+        <span class="detail-meta-label">โซนใกล้เคียง</span>
+        <span class="detail-meta-val">${escapeHtml(pin.zone || "-")}</span>
+      </div>
+      <div class="detail-meta-row">
+        <span class="detail-meta-label">อัปเดตล่าสุด</span>
+        <span class="detail-meta-val">${escapeHtml(formatDateTime(pin.updatedAt))}</span>
+      </div>
+    </div>
+    ${notesHtml}
+    ${actionsHtml}
+    <div class="pin-detail-arrow"></div>
+  `;
+
+  card.classList.remove("hidden");
+
+  document.getElementById("closeDetailCardBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeAllPinOverlays();
+  });
+
+  document.getElementById("detailEditBtn")?.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (pin.kind === "note") {
+      if (!state.isAdmin) return;
+      if (!state.isEditMode) {
+        await toggleEditMode(true);
+      }
+    }
+    openPinEditor(pin.id);
+  });
+
+  positionPinDetailCard();
+}
+
+function positionClusterPicker() {
+  if (!state.clusterPickerLatLng) return;
+  const el = document.getElementById("clusterPicker");
+  positionFloatingBox(el, state.clusterPickerLatLng, 44);
+}
+
+function closeClusterPicker() {
+  state.clusterPickerPins = null;
+  state.clusterPickerLatLng = null;
+  const el = document.getElementById("clusterPicker");
+  if (el) {
+    el.classList.add("hidden");
+    el.classList.remove("card-hidden-offscreen");
+  }
+}
+
+function openClusterPicker(members, latlng) {
+  state.clusterPickerPins = members;
+  state.clusterPickerLatLng = latlng;
+  const el = document.getElementById("clusterPicker");
+  if (!el) return;
+
+  const rowsHtml = members
+    .map((p) => {
+      if (p.kind === "kiosk") {
+        const st = STATUS_META[p.status] || STATUS_META.pending;
+        const title = escapeHtml((p.machineNo || "").trim() || "ยังไม่ระบุ");
+        const sub = escapeHtml([st.label, p.zone].filter(Boolean).join(" · "));
+        return `
+          <button type="button" class="cluster-picker-item" data-pick-id="${escapeHtml(p.id)}">
+            <span class="cluster-picker-dot" style="background:${st.color};"></span>
+            <div class="cluster-picker-info">
+              <div class="cluster-picker-title">ตู้ ${title}</div>
+              <div class="cluster-picker-sub">${sub}</div>
+            </div>
+          </button>`;
+      }
+      const cat = NOTE_CATEGORIES[p.category] || NOTE_CATEGORIES.general;
+      const title = escapeHtml(p.title || "หมายเหตุ");
+      const sub = escapeHtml([cat.label, p.zone].filter(Boolean).join(" · "));
+      return `
+        <button type="button" class="cluster-picker-item" data-pick-id="${escapeHtml(p.id)}">
+          <span class="cluster-picker-dot" style="background:${cat.color};"></span>
+          <div class="cluster-picker-info">
+            <div class="cluster-picker-title">${title}</div>
+            <div class="cluster-picker-sub">${sub}</div>
+          </div>
+        </button>`;
+    })
+    .join("");
+
+  el.innerHTML = `
+    <div class="cluster-picker-head">
+      <span>พบ ${members.length} หมุดซ้อนกัน ณ จุดนี้</span>
+      <button type="button" id="closeClusterPickerBtn" class="icon-btn detail-close-btn" aria-label="ปิดรายการ">${ICONS.close}</button>
+    </div>
+    <div class="cluster-picker-list">${rowsHtml}</div>
+    <div class="pin-detail-arrow"></div>
+  `;
+  el.classList.remove("hidden");
+
+  document.getElementById("closeClusterPickerBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeClusterPicker();
+  });
+  el.querySelectorAll("[data-pick-id]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const targetId = btn.dataset.pickId;
+      closeClusterPicker();
+      selectPin(targetId, { focus: true });
+    });
+  });
+
+  positionClusterPicker();
+}
+
+function selectPin(id, { focus = true } = {}) {
+  const pin = state.pins.find((p) => p.id === id);
+  if (!pin) return;
+
+  if (window.innerWidth <= 820) {
+    const sidebar = document.getElementById("sidebar");
+    if (sidebar && !sidebar.classList.contains("collapsed")) {
+      sidebar.classList.add("collapsed");
+      document.body.classList.add("sidebar-collapsed");
+    }
+  }
+
+  closeClusterPicker();
+  state.editingPinId = null;
+  document.getElementById("inspector").classList.add("hidden");
+  document.getElementById("inspectorFooter")?.classList.add("hidden");
+  document.body.classList.remove("inspector-open");
+
   state.selectedId = id;
+  state.detailPinId = id;
+
+  if (focus) focusPinForDetail(pin);
+  renderMarkers();
+  renderPinLists();
+  renderPinDetailCard();
+}
+
+function openPinEditor(id) {
+  const pin = state.pins.find((p) => p.id === id);
+  if (!pin) return;
+  closeClusterPicker();
+  closePinDetailCard();
+  state.selectedId = id;
+  state.editingPinId = id;
   renderMarkers();
   renderPinLists();
   renderInspector();
 }
 
 function closeInspector() {
-  state.selectedId = null;
+  state.editingPinId = null;
   document.getElementById("inspector").classList.add("hidden");
+  document.getElementById("inspectorFooter")?.classList.add("hidden");
+  document.body.classList.remove("inspector-open");
+  if (!state.detailPinId) {
+    state.selectedId = null;
+  }
+  renderMarkers();
+  renderPinLists();
+}
+
+function closeAllPinOverlays() {
+  state.selectedId = null;
+  state.detailPinId = null;
+  state.editingPinId = null;
+  closePinDetailCard();
+  closeClusterPicker();
+  document.getElementById("inspector").classList.add("hidden");
+  document.getElementById("inspectorFooter")?.classList.add("hidden");
   document.body.classList.remove("inspector-open");
   renderMarkers();
   renderPinLists();
@@ -746,12 +1192,17 @@ function closeInspector() {
 function renderInspector() {
   const panel = document.getElementById("inspector");
   const body = document.getElementById("inspectorBody");
+  const footer = document.getElementById("inspectorFooter");
   const badge = document.getElementById("inspectorBadge");
   const titleEl = document.getElementById("inspectorTitle");
 
-  const pin = state.pins.find((p) => p.id === state.selectedId);
+  const pin = state.pins.find((p) => p.id === state.editingPinId);
   if (!pin) {
     panel.classList.add("hidden");
+    if (footer) {
+      footer.classList.add("hidden");
+      footer.innerHTML = "";
+    }
     document.body.classList.remove("inspector-open");
     return;
   }
@@ -778,17 +1229,6 @@ function renderInspector() {
         </div>
       </div>`
       : "";
-
-    const actionsHtml = isFullAdmin
-      ? `
-      <div class="inspector-actions">
-        <button type="button" id="deletePinBtn" class="danger-btn">${ICONS.trash} ลบ</button>
-        <button type="button" id="savePinBtn" class="primary-btn">${ICONS.save} บันทึกข้อมูล</button>
-      </div>`
-      : `
-      <div class="inspector-actions">
-        <button type="button" id="savePinBtn" class="primary-btn">${ICONS.save} บันทึกข้อมูล</button>
-      </div>`;
 
     body.innerHTML = `
       <div class="field">
@@ -817,9 +1257,19 @@ function renderInspector() {
         <label for="fNotes">รายละเอียดเพิ่มเติม / ปัญหาที่พบ</label>
         <textarea id="fNotes" rows="3" placeholder="เช่น รอเดินสายไฟ, วางใกล้เสาไฟโซน VIP, เครื่องหน้าจอดับ...">${escapeHtml(pin.notes || "")}</textarea>
       </div>
-
-      ${actionsHtml}
     `;
+
+    if (footer) {
+      footer.innerHTML = isFullAdmin
+        ? `
+          <button type="button" id="deletePinBtn" class="danger-btn">${ICONS.trash} ลบ</button>
+          <button type="button" id="savePinBtn" class="primary-btn">${ICONS.save} บันทึกข้อมูล</button>
+        `
+        : `
+          <button type="button" id="savePinBtn" class="primary-btn">${ICONS.save} บันทึกข้อมูล</button>
+        `;
+      footer.classList.remove("hidden");
+    }
 
     bindKioskEditorEvents(pin, isFullAdmin);
   } else {
@@ -858,6 +1308,10 @@ function renderInspector() {
         </div>
         ${editBtnHtml}
       `;
+      if (footer) {
+        footer.classList.add("hidden");
+        footer.innerHTML = "";
+      }
       const switchBtn = document.getElementById("switchToEditFromInspector");
       if (switchBtn) {
         switchBtn.addEventListener("click", () => toggleEditMode(true));
@@ -891,11 +1345,15 @@ function renderInspector() {
         <label for="nNotes">รายละเอียดหมายเหตุ</label>
         <textarea id="nNotes" rows="4" placeholder="เขียนข้อความบันทึกช่วยจำสำหรับทีมงาน...">${escapeHtml(pin.notes || "")}</textarea>
       </div>
-      <div class="inspector-actions">
+    `;
+
+    if (footer) {
+      footer.innerHTML = `
         <button type="button" id="deletePinBtn" class="danger-btn">${ICONS.trash} ลบ</button>
         <button type="button" id="savePinBtn" class="primary-btn">${ICONS.save} บันทึกหมายเหตุ</button>
-      </div>
-    `;
+      `;
+      footer.classList.remove("hidden");
+    }
 
     bindNoteEditorEvents(pin);
   }
@@ -985,21 +1443,19 @@ function bindKioskEditorEvents(pin, isFullAdmin) {
 
   document.getElementById("savePinBtn").addEventListener("click", async (e) => {
     const saveBtn = e.currentTarget;
+    pin.machineNo = machineInput.value;
+    pin.notes = notesInput.value;
+    if (zoneInput) pin.zone = zoneInput.value;
     flushSaveTimer(pin.id);
     saveBtn.disabled = true;
     saveBtn.textContent = "กำลังบันทึก...";
     const res = await saveChanges();
     saveBtn.disabled = false;
     if (res && res.ok) {
+      updateSinglePinMarker(pin);
       updateStatsAndLists();
       showToast(`บันทึกตู้ ${pin.machineNo || ""} เรียบร้อยแล้ว`, 3200, "success");
-      saveBtn.classList.add("is-saved");
-      saveBtn.innerHTML = `${ICONS.check} บันทึกแล้ว!`;
-      setTimeout(() => {
-        if (!document.body.contains(saveBtn)) return;
-        saveBtn.classList.remove("is-saved");
-        saveBtn.innerHTML = `${ICONS.save} บันทึกข้อมูล`;
-      }, 1800);
+      closeInspector();
     } else {
       saveBtn.innerHTML = `${ICONS.save} บันทึกข้อมูล`;
       showToast("บันทึกข้อมูลไม่สำเร็จ กรุณาลองใหม่", 3200, "error");
@@ -1013,7 +1469,7 @@ function bindKioskEditorEvents(pin, isFullAdmin) {
       state.pins = state.pins.filter((p) => p.id !== pin.id);
       const ok = await deletePinFromBackend(pin.id);
       if (ok) {
-        closeInspector();
+        closeAllPinOverlays();
         updateStatsAndLists();
         showToast("ลบหมุดแล้ว");
       }
@@ -1062,21 +1518,20 @@ function bindNoteEditorEvents(pin) {
 
   document.getElementById("savePinBtn").addEventListener("click", async (e) => {
     const saveBtn = e.currentTarget;
+    pin.category = catSel.value;
+    pin.title = titleIn.value;
+    pin.zone = zoneIn.value;
+    pin.notes = notesIn.value;
     flushSaveTimer(pin.id);
     saveBtn.disabled = true;
     saveBtn.textContent = "กำลังบันทึก...";
     const res = await persistPin(pin);
     saveBtn.disabled = false;
     if (res && res.ok) {
+      updateSinglePinMarker(pin);
       updateStatsAndLists();
       showToast("บันทึกหมายเหตุเรียบร้อยแล้ว", 3200, "success");
-      saveBtn.classList.add("is-saved");
-      saveBtn.innerHTML = `${ICONS.check} บันทึกแล้ว!`;
-      setTimeout(() => {
-        if (!document.body.contains(saveBtn)) return;
-        saveBtn.classList.remove("is-saved");
-        saveBtn.innerHTML = `${ICONS.save} บันทึกหมายเหตุ`;
-      }, 1800);
+      closeInspector();
     } else {
       saveBtn.innerHTML = `${ICONS.save} บันทึกหมายเหตุ`;
       showToast("บันทึกหมายเหตุไม่สำเร็จ กรุณาลองใหม่", 3200, "error");
@@ -1087,7 +1542,7 @@ function bindNoteEditorEvents(pin) {
     state.pins = state.pins.filter((p) => p.id !== pin.id);
     const ok = await deletePinFromBackend(pin.id);
     if (ok) {
-      closeInspector();
+      closeAllPinOverlays();
       updateStatsAndLists();
       showToast("ลบหมายเหตุแล้ว");
     }
@@ -1176,10 +1631,7 @@ function renderPinLists() {
   container.querySelectorAll("[data-pin-id]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = btn.dataset.pinId;
-      const pin = state.pins.find((p) => p.id === id);
-      if (!pin) return;
-      flyToPixel(pin.x, pin.y, 4.5);
-      selectPin(id);
+      selectPin(id, { focus: true });
     });
   });
 }
@@ -1296,7 +1748,8 @@ async function toggleEditMode(forceState = null) {
     setActiveTool("select");
   }
   renderMarkers();
-  renderInspector();
+  if (state.detailPinId) renderPinDetailCard();
+  if (state.editingPinId) renderInspector();
 }
 
 function setActiveTool(tool) {
@@ -1400,8 +1853,11 @@ function setupSearch() {
     resultsEl.querySelectorAll("[data-idx]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const m = matches[Number(btn.dataset.idx)];
-        flyToPixel(m.x, m.y, 4.75);
-        if (m.pinId) selectPin(m.pinId);
+        if (m.pinId) {
+          selectPin(m.pinId, { focus: true });
+        } else {
+          flyToPixel(m.x, m.y, 4.75);
+        }
         resultsEl.classList.add("hidden");
       });
     });
@@ -1504,6 +1960,16 @@ function wireUI() {
   document.getElementById("toggleSidebarBtn").addEventListener("click", () => {
     sidebar.classList.toggle("collapsed");
     document.body.classList.toggle("sidebar-collapsed", sidebar.classList.contains("collapsed"));
+    positionPinDetailCard();
+    positionClusterPicker();
+  });
+
+  ["pinDetailCard", "clusterPicker"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      L.DomEvent.disableClickPropagation(el);
+      L.DomEvent.disableScrollPropagation(el);
+    }
   });
 
   // Collapse sidebar automatically on narrow mobile screens
@@ -1532,7 +1998,7 @@ function wireUI() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (state.activeTool !== "select") setActiveTool("select");
-      else closeInspector();
+      else closeAllPinOverlays();
     }
   });
 
@@ -1627,10 +2093,11 @@ async function boot() {
 
   // Periodic background refresh when viewing so shared viewers stay up to date
   setInterval(async () => {
-    if (!state.cloudEnabled || state.isEditMode) return;
+    if (!state.cloudEnabled || state.isEditMode || state.editingPinId) return;
     await fetchPinsFromBackend();
     renderMarkers();
     updateStatsAndLists();
+    if (state.detailPinId) renderPinDetailCard();
   }, 20000);
 }
 
