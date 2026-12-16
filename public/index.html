@@ -196,16 +196,16 @@
         <h4>ลิงก์แชร์ &amp; ซิงก์ข้อมูล</h4>
         <div class="btn-stack">
           <button id="copyViewLinkBtn" class="secondary-btn">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-            <span>คัดลอกลิงก์แบบดูอย่างเดียว</span>
-          </button>
-          <button id="copyEditLinkBtn" class="secondary-btn">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            <span>คัดลอกลิงก์แบบแก้ไขได้</span>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            <span>คัดลอกลิงก์แชร์แผนที่</span>
           </button>
           <button id="refreshCloudBtn" class="secondary-btn">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
             <span>ดึงข้อมูลล่าสุดจากฐานข้อมูล</span>
+          </button>
+          <button id="logoutAdminBtn" class="secondary-btn admin-only hidden">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span>ออกจากระบบแก้ไข</span>
           </button>
         </div>
       </div>
@@ -221,7 +221,7 @@
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span>สำรองไฟล์ JSON</span>
           </button>
-          <label class="secondary-btn file-btn">
+          <label class="secondary-btn file-btn admin-only hidden">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span>นำเข้าไฟล์ JSON</span>
             <input type="file" id="importJsonInput" accept=".json,application/json" hidden />
@@ -269,15 +269,15 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden"></div>
 
-  <!-- Edit PIN Modal (used only if EDIT_PIN env var is set on Worker) -->
+  <!-- Admin Edit Login Modal -->
   <div id="pinModal" class="modal-backdrop hidden">
     <div class="modal-card">
-      <h3>ปลดล็อกโหมดแก้ไข</h3>
-      <p>กรอกรหัสผ่านสำหรับแก้ไขข้อมูลบนแผนที่</p>
-      <input id="editPinInput" type="password" placeholder="รหัส PIN..." autocomplete="off" />
+      <h3>เข้าสู่โหมดแก้ไขหมุด</h3>
+      <p>หากต้องการแก้ไขหมุดบนแผนที่ กรุณาใส่เบอร์โทรของคุณ ไอเดีย 24Charge</p>
+      <input id="editPinInput" type="password" inputmode="tel" placeholder="กรอกเบอร์โทรของคุณ ไอเดีย 24Charge..." autocomplete="off" />
       <div class="modal-actions">
         <button id="cancelPinModalBtn" class="secondary-btn">ยกเลิก</button>
-        <button id="confirmPinModalBtn" class="primary-btn">ยืนยัน</button>
+        <button id="confirmPinModalBtn" class="primary-btn">เข้าสู่ระบบ</button>
       </div>
     </div>
   </div>

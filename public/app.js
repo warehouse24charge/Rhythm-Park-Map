@@ -17,6 +17,7 @@ const ICONS = {
   sun: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
   moon: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
   locate: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`,
+  logout: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
 };
 
 const STATUS_META = {
@@ -57,12 +58,6 @@ const NOTE_CATEGORIES = {
   landmark: { label: "จุดนัดพบ / จุดอ้างอิง", icon: ICONS.landmark, color: "#06b6d4" },
   maintenance: { label: "ตรวจสอบ / ซ่อมบำรุง", icon: ICONS.wrench, color: "#ec4899" },
 };
-
-const KIOSK_MODELS = [
-  { id: "standard", label: "ตู้มาตรฐาน (24charge Standard)", ratio: [1.0, 1.0] },
-  { id: "large", label: "ตู้ใหญ่ (Large / High-Capacity)", ratio: [1.25, 1.25] },
-  { id: "compact", label: "ตู้เล็ก / ตั้งโต๊ะ (Mini)", ratio: [0.8, 0.8] },
-];
 
 const CURATED_ZONES = [
   { name: "kineticFIELD", query: "kineticfield" },
@@ -109,6 +104,15 @@ const MAJOR_LOCATIONS = [
 
 const LOCAL_STORAGE_KEY = "rhythm_park_24charge_pins_v1";
 const THEME_STORAGE_KEY = "rhythm_park_theme_v2";
+const ADMIN_TOKEN_KEY = "rhythm_park_admin_token";
+
+function loadAdminToken() {
+  try {
+    return localStorage.getItem(ADMIN_TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
 
 const state = {
   mapInfo: null,
@@ -116,6 +120,7 @@ const state = {
   pins: [],
   selectedId: null,
   isEditMode: false,
+  isAdmin: false,
   theme: "light",
   activeTool: "select", // 'select' | 'kiosk' | 'note'
   activeFilter: "all", // 'all' | 'installed' | 'pending' | 'unavailable' | 'issue' | 'notes'
@@ -123,11 +128,9 @@ const state = {
   showLabels: true,
   showNotes: true,
   cloudEnabled: false,
-  editProtected: false,
-  editPin: sessionStorage.getItem("rhythm_park_edit_pin") || "",
+  editProtected: true,
+  adminToken: loadAdminToken(),
   markersById: new Map(),
-  rotateHandle: null,
-  rotateLine: null,
   pulseMarker: null,
   saveTimers: new Map(),
 };
@@ -183,28 +186,6 @@ function showToast(msg, duration = 2800, type = "info") {
   showToast._t = setTimeout(() => el.classList.add("hidden"), duration);
 }
 
-function normalizeAngle(deg) {
-  let a = Math.round(Number(deg) || 0) % 360;
-  if (a < 0) a += 360;
-  return a;
-}
-
-function angleToCompassText(deg) {
-  const a = normalizeAngle(deg);
-  const dirs = [
-    "บน (เหนือ)",
-    "บน-ขวา (NE)",
-    "ขวา (ตะวันออก)",
-    "ล่าง-ขวา (SE)",
-    "ล่าง (ใต้)",
-    "ล่าง-ซ้าย (SW)",
-    "ซ้าย (ตะวันตก)",
-    "บน-ซ้าย (NW)",
-  ];
-  const idx = Math.round(a / 45) % 8;
-  return `${a}° • หัน${dirs[idx]}`;
-}
-
 function pxToLatLng(x, y) {
   return map.unproject([x, y], state.mapInfo.maxNativeZoom);
 }
@@ -224,6 +205,12 @@ function formatDateTime(iso) {
   } catch {
     return iso;
   }
+}
+
+function syncAdminVisibility() {
+  document.querySelectorAll(".admin-only").forEach((el) => {
+    el.classList.toggle("hidden", !state.isAdmin);
+  });
 }
 
 // ======================================================
@@ -248,7 +235,7 @@ function loadLocalCache() {
 
 function apiHeaders() {
   const headers = { "Content-Type": "application/json" };
-  if (state.editPin) headers["X-Edit-Pin"] = state.editPin;
+  if (state.adminToken) headers["X-Admin-Token"] = state.adminToken;
   return headers;
 }
 
@@ -256,11 +243,25 @@ async function initBackend() {
   const badge = document.getElementById("syncBadge");
   const syncText = document.getElementById("syncText") || badge;
   try {
-    const res = await fetch("/api/health", { cache: "no-store" });
+    const res = await fetch("/api/health", {
+      cache: "no-store",
+      headers: apiHeaders(),
+    });
     if (!res.ok) throw new Error("Health check failed");
     const data = await res.json();
     state.cloudEnabled = Boolean(data.ok);
     state.editProtected = Boolean(data.editProtected);
+    state.isAdmin = Boolean(data.isAdmin);
+
+    if (!state.isAdmin && state.adminToken) {
+      state.adminToken = "";
+      try {
+        localStorage.removeItem(ADMIN_TOKEN_KEY);
+      } catch {
+        // ignore storage errors
+      }
+    }
+
     if (data.storage === "local-json-dev") {
       syncText.textContent = "โหมดทดสอบในเครื่อง (Local API)";
       badge.classList.add("synced");
@@ -272,10 +273,12 @@ async function initBackend() {
     }
   } catch {
     state.cloudEnabled = false;
+    state.isAdmin = false;
     syncText.textContent = "โหมดบันทึกในเครื่อง";
     badge.classList.add("local");
     badge.classList.remove("synced");
   }
+  syncAdminVisibility();
 }
 
 async function fetchPinsFromBackend() {
@@ -306,8 +309,16 @@ async function persistPin(pin) {
       body: JSON.stringify(pin),
     });
     if (res.status === 401) {
-      showToast("ต้องยืนยันรหัส PIN สำหรับแก้ไขก่อนบันทึก", 3200, "error");
-      promptForEditPin();
+      state.isAdmin = false;
+      state.adminToken = "";
+      try {
+        localStorage.removeItem(ADMIN_TOKEN_KEY);
+      } catch {
+        // ignore
+      }
+      syncAdminVisibility();
+      showToast("กรุณาเข้าสู่ระบบด้วยเบอร์โทรของคุณ ไอเดีย 24Charge ก่อนแก้ไขหมุด", 3200, "error");
+      await toggleEditMode(false);
       return { ok: false, pin };
     }
     const data = await res.json();
@@ -325,6 +336,36 @@ async function persistPin(pin) {
   }
 }
 
+async function persistGuestKioskUpdate(pin) {
+  saveLocalCache();
+  if (!state.cloudEnabled) return { ok: true, pin };
+
+  try {
+    const res = await fetch(`/api/pins/${encodeURIComponent(pin.id)}/field-update`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        machineNo: pin.machineNo || "",
+        status: pin.status || "pending",
+        notes: pin.notes || "",
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok && data.pin) {
+      const idx = state.pins.findIndex((p) => p.id === data.pin.id);
+      if (idx >= 0) state.pins[idx] = data.pin;
+      saveLocalCache();
+      return { ok: true, pin: data.pin };
+    }
+    showToast(data.error || "บันทึกข้อมูลไม่สำเร็จ", 3200, "error");
+    return { ok: false, pin };
+  } catch (err) {
+    console.error(err);
+    showToast("เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ", 3200, "error");
+    return { ok: false, pin };
+  }
+}
+
 async function deletePinFromBackend(id) {
   saveLocalCache();
   if (!state.cloudEnabled) return true;
@@ -334,8 +375,7 @@ async function deletePinFromBackend(id) {
       headers: apiHeaders(),
     });
     if (res.status === 401) {
-      showToast("ต้องยืนยันรหัส PIN สำหรับแก้ไข");
-      promptForEditPin();
+      showToast("กรุณาเข้าสู่ระบบเพื่อลบหมุด", 3200, "error");
       return false;
     }
     return res.ok;
@@ -393,18 +433,7 @@ async function initMap() {
   map.setMaxBounds(bounds.pad(0.22));
   map.fitBounds(bounds);
 
-  map.on("zoom", () => {
-    updateZoomReadout();
-    syncKioskDimensionsOnZoom();
-    updateRotateHandle();
-  });
-
-  map.on("zoomend", () => {
-    updateZoomReadout();
-    refreshKioskSizes();
-    updateRotateHandle();
-  });
-
+  map.on("zoom zoomend", updateZoomReadout);
   map.on("click", handleMapClick);
   updateZoomReadout();
   buildQuickZoneChips();
@@ -462,60 +491,33 @@ function flashPulseAt(latlng) {
 }
 
 // ======================================================
-// Marker Rendering (24charge Rectangular Kiosk + Note Pins)
+// Marker Rendering (Teardrop Lightning Kiosk + Note Pins)
 // ======================================================
-function getKioskPixelDimensions(pin) {
-  const z = map ? map.getZoom() : 2;
-  const maxNative = state.mapInfo ? state.mapInfo.maxNativeZoom : 5;
-  const userScale = Number(pin.sizeScale ?? 0.4);
-  // Square 1:1 footprint, proportionally locked to map zoom (2^(z - maxNativeZoom))
-  const mapScale = Math.pow(2, z - maxNative);
-  const size = Math.max(8, Math.round(28 * mapScale * userScale));
-  return { w: size, h: size };
-}
-
 function buildKioskIcon(pin) {
-  const { w, h } = getKioskPixelDimensions(pin);
-  const angle = normalizeAngle(pin.angle);
   const status = STATUS_META[pin.status] || STATUS_META.pending;
   const selectedClass = pin.id === state.selectedId ? "is-selected" : "";
   const machineNo = escapeHtml(pin.machineNo || "24C");
-
-  // Scale border, front indicator, arrow, and font cleanly with current kiosk pixel width
-  const borderW = w < 18 ? 1.5 : w < 34 ? 2 : 2.5;
-  const frontH = w < 18 ? 2 : w < 34 ? 3 : 4;
-  const arrowW = Math.max(3, Math.min(6, Math.round(w * 0.13)));
-  const arrowH = Math.max(4, Math.min(10, Math.round(w * 0.2)));
-  const arrowTop = -(arrowH + frontH);
-  const fontSize = Math.min(13, Math.max(6, Math.round(w * 0.21)));
-  const showInnerText = w >= 24;
-
   const showFloatingTag = pin.id === state.selectedId;
-  const tagOffset = arrowH + frontH + 6;
   const tagHtml = showFloatingTag
     ? `<div class="kiosk-floating-tag">${escapeHtml(machineNo)} · ${escapeHtml(status.short)}</div>`
     : "";
 
-  const styleVars = `--kiosk-border:${borderW}px;--kiosk-front-h:${frontH}px;--kiosk-arrow-w:${arrowW}px;--kiosk-arrow-h:${arrowH}px;--kiosk-arrow-top:${arrowTop}px;--kiosk-tag-offset:${tagOffset}px;--kiosk-font:${fontSize}px;`;
-
-  const html = `
-    <div class="kiosk-station status-${escapeHtml(pin.status || "pending")} ${selectedClass}" style="${styleVars}">
-      <span class="kiosk-ripple"></span>
-      <span class="kiosk-ripple kiosk-ripple-2"></span>
-      <div class="kiosk-chassis" style="transform: rotate(${angle}deg);">
-        <div class="kiosk-front-bar" title="ด้านหน้าตู้"></div>
-        <div class="kiosk-front-arrow"></div>
-        ${showInnerText ? `<span class="kiosk-label" style="transform: rotate(${-angle}deg);">${machineNo}</span>` : ""}
-      </div>
-      ${tagHtml}
-    </div>
-  `;
-
   return L.divIcon({
     className: "kiosk-marker-wrapper",
-    iconSize: [w, h],
-    iconAnchor: [w / 2, h / 2],
-    html,
+    iconSize: [32, 32],
+    iconAnchor: [16, 16],
+    html: `
+      <div class="kiosk-pin-root">
+        <span class="kiosk-ripple"></span>
+        <span class="kiosk-ripple kiosk-ripple-2"></span>
+        <div class="kiosk-pin status-${escapeHtml(pin.status || "pending")} ${selectedClass}">
+          <div class="kiosk-pin-head">
+            <span>${ICONS.bolt}</span>
+          </div>
+          ${tagHtml}
+        </div>
+      </div>
+    `,
   });
 }
 
@@ -553,7 +555,7 @@ function isPinVisible(pin) {
 }
 
 function renderMarkers() {
-  // Remove existing markers not in pins or hidden
+  const canDrag = state.isEditMode && state.isAdmin;
   const visibleIds = new Set();
   for (const pin of state.pins) {
     if (isPinVisible(pin)) visibleIds.add(pin.id);
@@ -575,7 +577,7 @@ function renderMarkers() {
     if (!marker) {
       marker = L.marker(latlng, {
         icon,
-        draggable: state.isEditMode,
+        draggable: canDrag,
         zIndexOffset: pin.kind === "kiosk" ? 300 : 100,
       });
 
@@ -589,7 +591,6 @@ function renderMarkers() {
           const px = latLngToPx(marker.getLatLng());
           pin.x = px.x;
           pin.y = px.y;
-          updateRotateHandle();
         }
       });
 
@@ -597,10 +598,11 @@ function renderMarkers() {
         const px = latLngToPx(marker.getLatLng());
         pin.x = px.x;
         pin.y = px.y;
-        updateRotateHandle();
-        await persistPin(pin);
-        showToast("อัปเดตตำแหน่งแล้ว");
-        renderPinLists();
+        const res = await persistPin(pin);
+        if (res && res.ok) {
+          showToast("อัปเดตตำแหน่งแล้ว", 2400, "success");
+          renderPinLists();
+        }
       });
 
       marker.addTo(map);
@@ -612,33 +614,10 @@ function renderMarkers() {
         pin.id === state.selectedId ? 900 : pin.kind === "kiosk" ? 300 : 100
       );
       if (marker.dragging) {
-        if (state.isEditMode) marker.dragging.enable();
+        if (canDrag) marker.dragging.enable();
         else marker.dragging.disable();
       }
     }
-  }
-
-  updateRotateHandle();
-}
-
-function syncKioskDimensionsOnZoom() {
-  for (const pin of state.pins) {
-    if (pin.kind !== "kiosk") continue;
-    const marker = state.markersById.get(pin.id);
-    if (!marker || !marker._icon) continue;
-    const { w, h } = getKioskPixelDimensions(pin);
-    marker._icon.style.width = `${w}px`;
-    marker._icon.style.height = `${h}px`;
-    marker._icon.style.marginLeft = `${-w / 2}px`;
-    marker._icon.style.marginTop = `${-h / 2}px`;
-  }
-}
-
-function refreshKioskSizes() {
-  for (const pin of state.pins) {
-    if (pin.kind !== "kiosk") continue;
-    const marker = state.markersById.get(pin.id);
-    if (marker) marker.setIcon(buildKioskIcon(pin));
   }
 }
 
@@ -647,91 +626,6 @@ function updateSinglePinMarker(pin) {
   if (marker) {
     marker.setLatLng(pxToLatLng(pin.x, pin.y));
     marker.setIcon(pin.kind === "note" ? buildNoteIcon(pin) : buildKioskIcon(pin));
-  }
-  updateRotateHandle();
-}
-
-// ======================================================
-// Direct On-Map Rotation Handle for Selected Kiosk
-// ======================================================
-function removeRotateHandle() {
-  if (state.rotateHandle) {
-    map.removeLayer(state.rotateHandle);
-    state.rotateHandle = null;
-  }
-  if (state.rotateLine) {
-    map.removeLayer(state.rotateLine);
-    state.rotateLine = null;
-  }
-}
-
-function getHandleLatLngForKiosk(pin) {
-  const centerPt = map.latLngToLayerPoint(pxToLatLng(pin.x, pin.y));
-  const { h } = getKioskPixelDimensions(pin);
-  const rad = (normalizeAngle(pin.angle) * Math.PI) / 180;
-  const dist = Math.max(50, h / 2 + 36);
-  const hx = centerPt.x + Math.sin(rad) * dist;
-  const hy = centerPt.y - Math.cos(rad) * dist;
-  return map.layerPointToLatLng([hx, hy]);
-}
-
-function updateRotateHandle() {
-  const pin = state.pins.find((p) => p.id === state.selectedId);
-  if (!state.isEditMode || !pin || pin.kind !== "kiosk" || !isPinVisible(pin)) {
-    removeRotateHandle();
-    return;
-  }
-
-  const centerLL = pxToLatLng(pin.x, pin.y);
-  const handleLL = getHandleLatLngForKiosk(pin);
-
-  if (!state.rotateLine) {
-    state.rotateLine = L.polyline([centerLL, handleLL], {
-      color: "#38bdf8",
-      weight: 2,
-      dashArray: "4 4",
-      interactive: false,
-    }).addTo(map);
-  } else {
-    state.rotateLine.setLatLngs([centerLL, handleLL]);
-  }
-
-  if (!state.rotateHandle) {
-    state.rotateHandle = L.marker(handleLL, {
-      draggable: true,
-      zIndexOffset: 1200,
-      icon: L.divIcon({
-        className: "rotate-handle-wrap",
-        iconSize: [26, 26],
-        iconAnchor: [13, 13],
-        html: '<div class="rotate-handle-knob" title="ลากเพื่อหมุนทิศทางหน้าตู้">↻</div>',
-      }),
-    }).addTo(map);
-
-    state.rotateHandle.on("drag", (e) => {
-      const activePin = state.pins.find((p) => p.id === state.selectedId);
-      if (!activePin) return;
-      const cPt = map.latLngToLayerPoint(pxToLatLng(activePin.x, activePin.y));
-      const hPt = map.latLngToLayerPoint(e.target.getLatLng());
-      const dx = hPt.x - cPt.x;
-      const dy = hPt.y - cPt.y;
-      let angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
-      angle = normalizeAngle(angle);
-      activePin.angle = angle;
-      updateSinglePinMarker(activePin);
-      syncInspectorRotationUI(angle);
-    });
-
-    state.rotateHandle.on("dragend", async () => {
-      const activePin = state.pins.find((p) => p.id === state.selectedId);
-      if (!activePin) return;
-      updateRotateHandle();
-      await persistPin(activePin);
-      renderPinLists();
-      showToast(`ตั้งทิศทาง ${activePin.machineNo} เป็น ${activePin.angle}°`);
-    });
-  } else {
-    state.rotateHandle.setLatLng(handleLL);
   }
 }
 
@@ -750,7 +644,7 @@ function suggestNextMachineNo() {
 }
 
 async function handleMapClick(e) {
-  if (!state.isEditMode || state.activeTool === "select") {
+  if (!state.isEditMode || !state.isAdmin || state.activeTool === "select") {
     if (state.selectedId) closeInspector();
     return;
   }
@@ -768,9 +662,6 @@ async function handleMapClick(e) {
       company: "24charge",
       machineNo: suggestNextMachineNo(),
       status: "pending",
-      angle: 0,
-      model: "standard",
-      sizeScale: 0.4,
       zone: findNearestMapZone(x, y),
       notes: "",
       x,
@@ -780,10 +671,12 @@ async function handleMapClick(e) {
     };
     state.pins.push(newKiosk);
     setActiveTool("select");
-    await persistPin(newKiosk);
-    selectPin(newKiosk.id);
-    updateStatsAndLists();
-    showToast(`วางตู้ ${newKiosk.machineNo} แล้ว — ปรับสถานะและทิศทางได้ทางขวา`);
+    const res = await persistPin(newKiosk);
+    if (res && res.ok) {
+      selectPin(newKiosk.id);
+      updateStatsAndLists();
+      showToast(`วางตู้ ${newKiosk.machineNo} แล้ว`, 2600, "success");
+    }
   } else if (state.activeTool === "note") {
     const newNote = {
       id: `note_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -799,10 +692,12 @@ async function handleMapClick(e) {
     };
     state.pins.push(newNote);
     setActiveTool("select");
-    await persistPin(newNote);
-    selectPin(newNote.id);
-    updateStatsAndLists();
-    showToast("ปักหมุดหมายเหตุแล้ว");
+    const res = await persistPin(newNote);
+    if (res && res.ok) {
+      selectPin(newNote.id);
+      updateStatsAndLists();
+      showToast("ปักหมุดหมายเหตุแล้ว", 2600, "success");
+    }
   }
 }
 
@@ -846,7 +741,7 @@ function closeInspector() {
 }
 
 // ======================================================
-// Inspector Panel (View & Edit Modes)
+// Inspector Panel (Two-Tier: Guest Field Editor vs Admin Editor)
 // ======================================================
 function renderInspector() {
   const panel = document.getElementById("inspector");
@@ -866,47 +761,34 @@ function renderInspector() {
 
   if (pin.kind === "kiosk") {
     const st = STATUS_META[pin.status] || STATUS_META.pending;
+    const isFullAdmin = state.isEditMode && state.isAdmin;
+
     badge.textContent = "24charge Kiosk";
     badge.style.background = st.bg;
     badge.style.color = st.color;
     titleEl.textContent = `ตู้เช่า ${pin.machineNo || "-"}`;
 
-    if (!state.isEditMode) {
-      body.innerHTML = `
-        <div class="readonly-card">
-          <div class="readonly-row">
-            <span class="readonly-label">บริษัท</span>
-            <strong>24charge Power Bank</strong>
-          </div>
-          <div class="readonly-row">
-            <span class="readonly-label">หมายเลขเครื่อง</span>
-            <strong>${escapeHtml(pin.machineNo || "-")}</strong>
-          </div>
-          <div class="readonly-row">
-            <span class="readonly-label">สถานะปัจจุบัน</span>
-            <span class="status-pill-sm" style="background:${st.bg};color:${st.color};">${st.icon} ${st.label}</span>
-          </div>
-          <div class="readonly-row">
-            <span class="readonly-label">ทิศทางหน้าตู้</span>
-            <strong>${escapeHtml(angleToCompassText(pin.angle))}</strong>
-          </div>
-          <div class="readonly-row">
-            <span class="readonly-label">โซนใกล้เคียง</span>
-            <span>${escapeHtml(pin.zone || "-")}</span>
-          </div>
-          <div class="readonly-row">
-            <span class="readonly-label">อัปเดตล่าสุด</span>
-            <span>${escapeHtml(formatDateTime(pin.updatedAt))}</span>
-          </div>
-          <div class="readonly-notes">${escapeHtml(pin.notes || "ไม่มีหมายเหตุเพิ่มเติม")}</div>
+    const zoneFieldHtml = isFullAdmin
+      ? `
+      <div class="field">
+        <label for="fZone">โซน / จุดอ้างอิง</label>
+        <div class="zone-input-row">
+          <input type="text" id="fZone" value="${escapeHtml(pin.zone || "")}" placeholder="เช่น stereoBLOOM / kineticFIELD" />
+          <button type="button" id="detectZoneBtn" class="icon-btn" title="ดึงจุดอ้างอิงจากโลเคชั่นใหญ่ใกล้เคียง" aria-label="ดึงจุดอ้างอิงจากโลเคชั่นใหญ่ใกล้เคียง">${ICONS.locate}</button>
         </div>
-        <button id="switchToEditFromInspector" class="primary-btn" style="width:100%;">${ICONS.edit} แก้ไขข้อมูลตู้นี้</button>
-      `;
-      document
-        .getElementById("switchToEditFromInspector")
-        .addEventListener("click", () => toggleEditMode(true));
-      return;
-    }
+      </div>`
+      : "";
+
+    const actionsHtml = isFullAdmin
+      ? `
+      <div class="inspector-actions">
+        <button type="button" id="deletePinBtn" class="danger-btn">${ICONS.trash} ลบ</button>
+        <button type="button" id="savePinBtn" class="primary-btn">${ICONS.save} บันทึกข้อมูล</button>
+      </div>`
+      : `
+      <div class="inspector-actions">
+        <button type="button" id="savePinBtn" class="primary-btn">${ICONS.save} บันทึกข้อมูล</button>
+      </div>`;
 
     body.innerHTML = `
       <div class="field">
@@ -929,62 +811,31 @@ function renderInspector() {
         </div>
       </div>
 
-      <div class="field">
-        <label>ทิศทางที่หน้าตู้หันไป (ลาก ↻ บนแมพ หรือหมุนเข็มด้านล่าง)</label>
-        <div class="rotation-box">
-          <div class="rotation-top">
-            <div class="compass-dial" id="compassDial" title="คลิกหรือลากเพื่อหมุนทิศทางหน้าตู้">
-              <span class="compass-cardinal compass-n">บน 0°</span>
-              <span class="compass-cardinal compass-e">90°</span>
-              <span class="compass-cardinal compass-s">180°</span>
-              <span class="compass-cardinal compass-w">270°</span>
-              <div class="compass-preview-rect" id="compassPreviewRect" style="transform: rotate(${normalizeAngle(pin.angle)}deg);"></div>
-            </div>
-            <div class="rotation-sliders">
-              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-                <span id="angleText" style="font-size:12px;font-weight:700;color:var(--accent-text);">${escapeHtml(angleToCompassText(pin.angle))}</span>
-                <input type="number" id="fAngleNum" min="0" max="359" value="${normalizeAngle(pin.angle)}" style="width:64px;padding:4px 6px;font-size:12px;" />
-              </div>
-              <input type="range" id="fAngleRange" min="0" max="359" value="${normalizeAngle(pin.angle)}" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="field">
-        <label for="fSizeScale">ขนาดสัญลักษณ์ (<span id="sizeScaleVal">${Number(pin.sizeScale ?? 0.4).toFixed(2)}x</span>)</label>
-        <input type="range" id="fSizeScale" min="0.2" max="2.5" step="0.05" value="${Number(pin.sizeScale ?? 0.4)}" style="width:100%;margin-top:6px;accent-color:#00c73d;" />
-      </div>
-
-      <div class="field">
-        <label for="fZone">โซน / จุดอ้างอิง</label>
-        <div class="zone-input-row">
-          <input type="text" id="fZone" value="${escapeHtml(pin.zone || "")}" placeholder="เช่น stereoBLOOM / kineticFIELD" />
-          <button type="button" id="detectZoneBtn" class="icon-btn" title="ดึงจุดอ้างอิงจากโลเคชั่นใหญ่ใกล้เคียง" aria-label="ดึงจุดอ้างอิงจากโลเคชั่นใหญ่ใกล้เคียง">${ICONS.locate}</button>
-        </div>
-      </div>
+      ${zoneFieldHtml}
 
       <div class="field">
         <label for="fNotes">รายละเอียดเพิ่มเติม / ปัญหาที่พบ</label>
         <textarea id="fNotes" rows="3" placeholder="เช่น รอเดินสายไฟ, วางใกล้เสาไฟโซน VIP, เครื่องหน้าจอดับ...">${escapeHtml(pin.notes || "")}</textarea>
       </div>
 
-      <div class="inspector-actions">
-        <button type="button" id="deletePinBtn" class="danger-btn">${ICONS.trash} ลบ</button>
-        <button type="button" id="savePinBtn" class="primary-btn">${ICONS.save} บันทึกข้อมูล</button>
-      </div>
+      ${actionsHtml}
     `;
 
-    bindKioskEditorEvents(pin);
+    bindKioskEditorEvents(pin, isFullAdmin);
   } else {
     // Note Pin Inspector
     const cat = NOTE_CATEGORIES[pin.category] || NOTE_CATEGORIES.general;
+    const isFullAdmin = state.isEditMode && state.isAdmin;
+
     badge.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;">${cat.icon} ${escapeHtml(cat.label)}</span>`;
     badge.style.background = "var(--note-badge-bg)";
     badge.style.color = "var(--note-badge-text)";
     titleEl.textContent = pin.title || "หมายเหตุบนแผนที่";
 
-    if (!state.isEditMode) {
+    if (!isFullAdmin) {
+      const editBtnHtml = state.isAdmin
+        ? `<button id="switchToEditFromInspector" class="primary-btn" style="width:100%;">${ICONS.edit} แก้ไขหมายเหตุนี้</button>`
+        : "";
       body.innerHTML = `
         <div class="readonly-card">
           <div class="readonly-row">
@@ -1005,11 +856,12 @@ function renderInspector() {
           </div>
           <div class="readonly-notes">${escapeHtml(pin.notes || "ไม่มีรายละเอียดเพิ่มเติม")}</div>
         </div>
-        <button id="switchToEditFromInspector" class="primary-btn" style="width:100%;">${ICONS.edit} แก้ไขหมายเหตุนี้</button>
+        ${editBtnHtml}
       `;
-      document
-        .getElementById("switchToEditFromInspector")
-        .addEventListener("click", () => toggleEditMode(true));
+      const switchBtn = document.getElementById("switchToEditFromInspector");
+      if (switchBtn) {
+        switchBtn.addEventListener("click", () => toggleEditMode(true));
+      }
       return;
     }
 
@@ -1054,7 +906,12 @@ function scheduleAutoSave(pin) {
   if (prev) clearTimeout(prev);
   const t = setTimeout(async () => {
     state.saveTimers.delete(pin.id);
-    await persistPin(pin);
+    const isFullAdmin = state.isEditMode && state.isAdmin;
+    if (isFullAdmin) {
+      await persistPin(pin);
+    } else if (pin.kind === "kiosk") {
+      await persistGuestKioskUpdate(pin);
+    }
     updateStatsAndLists();
   }, 450);
   state.saveTimers.set(pin.id, t);
@@ -1068,33 +925,13 @@ function flushSaveTimer(pinId) {
   }
 }
 
-function syncInspectorRotationUI(angle) {
-  const a = normalizeAngle(angle);
-  const preview = document.getElementById("compassPreviewRect");
-  const range = document.getElementById("fAngleRange");
-  const num = document.getElementById("fAngleNum");
-  const txt = document.getElementById("angleText");
-  if (preview) preview.style.transform = `rotate(${a}deg)`;
-  if (range) range.value = a;
-  if (num) num.value = a;
-  if (txt) txt.textContent = angleToCompassText(a);
-}
-
-function bindKioskEditorEvents(pin) {
+function bindKioskEditorEvents(pin, isFullAdmin) {
   const machineInput = document.getElementById("fMachineNo");
-  const sizeScaleInput = document.getElementById("fSizeScale");
   const zoneInput = document.getElementById("fZone");
   const notesInput = document.getElementById("fNotes");
-  const angleRange = document.getElementById("fAngleRange");
-  const angleNum = document.getElementById("fAngleNum");
-  const dial = document.getElementById("compassDial");
 
-  const applyAngle = (deg, saveNow = false) => {
-    pin.angle = normalizeAngle(deg);
-    syncInspectorRotationUI(pin.angle);
-    updateSinglePinMarker(pin);
-    if (saveNow) persistPin(pin).then(updateStatsAndLists);
-    else scheduleAutoSave(pin);
+  const saveChanges = async () => {
+    return isFullAdmin ? persistPin(pin) : persistGuestKioskUpdate(pin);
   };
 
   machineInput.addEventListener("input", () => {
@@ -1115,51 +952,23 @@ function bindKioskEditorEvents(pin) {
       badge.style.background = st.bg;
       badge.style.color = st.color;
       updateSinglePinMarker(pin);
-      await persistPin(pin);
-      updateStatsAndLists();
+      flushSaveTimer(pin.id);
+      const res = await saveChanges();
+      if (res && res.ok) {
+        updateStatsAndLists();
+      }
     });
   });
 
-  angleRange.addEventListener("input", () => applyAngle(angleRange.value, false));
-  angleNum.addEventListener("input", () => applyAngle(angleNum.value, false));
-
-  // Interactive Compass Dial drag
-  let draggingDial = false;
-  const updateFromDialPointer = (clientX, clientY, commit = false) => {
-    const rect = dial.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const angle = (Math.atan2(clientX - cx, -(clientY - cy)) * 180) / Math.PI;
-    applyAngle(angle, commit);
-  };
-  dial.addEventListener("pointerdown", (e) => {
-    draggingDial = true;
-    dial.setPointerCapture(e.pointerId);
-    updateFromDialPointer(e.clientX, e.clientY, false);
-  });
-  dial.addEventListener("pointermove", (e) => {
-    if (draggingDial) updateFromDialPointer(e.clientX, e.clientY, false);
-  });
-  dial.addEventListener("pointerup", (e) => {
-    if (!draggingDial) return;
-    draggingDial = false;
-    updateFromDialPointer(e.clientX, e.clientY, true);
-  });
-
-  sizeScaleInput.addEventListener("input", () => {
-    pin.sizeScale = Number(sizeScaleInput.value);
-    document.getElementById("sizeScaleVal").textContent = `${pin.sizeScale.toFixed(2)}x`;
-    updateSinglePinMarker(pin);
-    scheduleAutoSave(pin);
-  });
-
-  zoneInput.addEventListener("input", () => {
-    pin.zone = zoneInput.value;
-    scheduleAutoSave(pin);
-  });
+  if (zoneInput) {
+    zoneInput.addEventListener("input", () => {
+      pin.zone = zoneInput.value;
+      scheduleAutoSave(pin);
+    });
+  }
 
   const detectZoneBtn = document.getElementById("detectZoneBtn");
-  if (detectZoneBtn) {
+  if (detectZoneBtn && zoneInput) {
     detectZoneBtn.addEventListener("click", () => {
       const detected = findNearestMapZone(pin.x, pin.y);
       zoneInput.value = detected;
@@ -1179,7 +988,7 @@ function bindKioskEditorEvents(pin) {
     flushSaveTimer(pin.id);
     saveBtn.disabled = true;
     saveBtn.textContent = "กำลังบันทึก...";
-    const res = await persistPin(pin);
+    const res = await saveChanges();
     saveBtn.disabled = false;
     if (res && res.ok) {
       updateStatsAndLists();
@@ -1197,14 +1006,19 @@ function bindKioskEditorEvents(pin) {
     }
   });
 
-  document.getElementById("deletePinBtn").addEventListener("click", async () => {
-    if (!confirm(`ต้องการลบตู้ ${pin.machineNo || "นี้"} ออกจากแผนที่ใช่ไหม?`)) return;
-    state.pins = state.pins.filter((p) => p.id !== pin.id);
-    await deletePinFromBackend(pin.id);
-    closeInspector();
-    updateStatsAndLists();
-    showToast("ลบหมุดแล้ว");
-  });
+  const deleteBtn = document.getElementById("deletePinBtn");
+  if (deleteBtn) {
+    deleteBtn.addEventListener("click", async () => {
+      if (!confirm(`ต้องการลบตู้ ${pin.machineNo || "นี้"} ออกจากแผนที่ใช่ไหม?`)) return;
+      state.pins = state.pins.filter((p) => p.id !== pin.id);
+      const ok = await deletePinFromBackend(pin.id);
+      if (ok) {
+        closeInspector();
+        updateStatsAndLists();
+        showToast("ลบหมุดแล้ว");
+      }
+    });
+  }
 }
 
 function bindNoteEditorEvents(pin) {
@@ -1271,10 +1085,12 @@ function bindNoteEditorEvents(pin) {
   document.getElementById("deletePinBtn").addEventListener("click", async () => {
     if (!confirm(`ต้องการลบหมายเหตุ "${pin.title || ""}" ใช่ไหม?`)) return;
     state.pins = state.pins.filter((p) => p.id !== pin.id);
-    await deletePinFromBackend(pin.id);
-    closeInspector();
-    updateStatsAndLists();
-    showToast("ลบหมายเหตุแล้ว");
+    const ok = await deletePinFromBackend(pin.id);
+    if (ok) {
+      closeInspector();
+      updateStatsAndLists();
+      showToast("ลบหมายเหตุแล้ว");
+    }
   });
 }
 
@@ -1310,7 +1126,7 @@ function renderPinLists() {
     });
 
     if (!kiosks.length) {
-      container.innerHTML = `<div class="list-empty">ยังไม่มีรายการตู้ 24charge ในตัวกรองนี้<br/>กดเปิด <b>โหมดแก้ไข</b> แล้วกด <b>+ วางตู้ 24charge</b> เพื่อเริ่มปักตำแหน่ง</div>`;
+      container.innerHTML = `<div class="list-empty">ยังไม่มีรายการตู้ 24CHARGE ในตัวกรองนี้</div>`;
       return;
     }
 
@@ -1318,6 +1134,8 @@ function renderPinLists() {
       .map((k) => {
         const st = STATUS_META[k.status] || STATUS_META.pending;
         const selected = k.id === state.selectedId ? "selected" : "";
+        const subParts = [k.zone ? escapeHtml(k.zone) : "ไม่ระบุโซน"];
+        if (k.notes) subParts.push(escapeHtml(k.notes));
         return `
           <button class="pin-list-item ${selected}" data-pin-id="${escapeHtml(k.id)}">
             <span class="pin-list-badge" style="background:${st.color};"></span>
@@ -1326,7 +1144,7 @@ function renderPinLists() {
                 <span>${escapeHtml(k.machineNo || "-")}</span>
                 <span class="status-pill-sm" style="background:${st.bg};color:${st.color};">${st.label}</span>
               </div>
-              <div class="pin-list-sub">หัน ${normalizeAngle(k.angle)}°${k.zone ? ` · ${escapeHtml(k.zone)}` : ""}${k.notes ? ` · ${escapeHtml(k.notes)}` : ""}</div>
+              <div class="pin-list-sub">${subParts.join(" · ")}</div>
             </div>
           </button>
         `;
@@ -1335,7 +1153,7 @@ function renderPinLists() {
   } else if (state.activeTab === "notes") {
     const notes = state.pins.filter((p) => p.kind === "note");
     if (!notes.length) {
-      container.innerHTML = `<div class="list-empty">ยังไม่มีหมุดหมายเหตุอื่นๆ<br/>กดเปิด <b>โหมดแก้ไข</b> แล้วกด <b>+ ปักหมายเหตุ</b></div>`;
+      container.innerHTML = `<div class="list-empty">ยังไม่มีหมุดหมายเหตุอื่นๆ</div>`;
       return;
     }
     container.innerHTML = notes
@@ -1367,7 +1185,7 @@ function renderPinLists() {
 }
 
 // ======================================================
-// Mode & Tool State
+// Mode, Admin Auth & Tool State
 // ======================================================
 async function promptForEditPin() {
   return new Promise((resolve) => {
@@ -1392,19 +1210,38 @@ async function promptForEditPin() {
       resolve(false);
     };
     const onConfirm = async () => {
-      const val = input.value;
-      const res = await fetch("/api/auth/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Edit-Pin": val },
-      });
-      const data = await res.json();
-      if (data.ok) {
-        state.editPin = val;
-        sessionStorage.setItem("rhythm_park_edit_pin", val);
-        cleanup();
-        resolve(true);
-      } else {
-        showToast("รหัส PIN ไม่ถูกต้อง");
+      const val = input.value.trim();
+      if (!val) {
+        showToast("กรุณาใส่เบอร์โทรของคุณ ไอเดีย 24Charge", 2800, "error");
+        return;
+      }
+      confirmBtn.disabled = true;
+      try {
+        const res = await fetch("/api/auth/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone: val }),
+        });
+        const data = await res.json();
+        if (res.ok && data.ok && data.token) {
+          state.adminToken = data.token;
+          state.isAdmin = true;
+          try {
+            localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+          } catch {
+            // ignore storage errors
+          }
+          syncAdminVisibility();
+          showToast("ยืนยันสิทธิ์สำเร็จ! เข้าสู่โหมดแก้ไขแล้ว", 2800, "success");
+          cleanup();
+          resolve(true);
+        } else {
+          showToast(data.error || "เบอร์โทรไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง", 3200, "error");
+        }
+      } catch {
+        showToast("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อตรวจสอบสิทธิ์ได้", 3200, "error");
+      } finally {
+        confirmBtn.disabled = false;
       }
     };
     const onKeyDown = (e) => {
@@ -1418,15 +1255,33 @@ async function promptForEditPin() {
   });
 }
 
+async function logoutAdmin() {
+  try {
+    await fetch("/api/auth/logout", { method: "POST" });
+  } catch {
+    // ignore network error on logout
+  }
+  state.adminToken = "";
+  state.isAdmin = false;
+  try {
+    localStorage.removeItem(ADMIN_TOKEN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  syncAdminVisibility();
+  await toggleEditMode(false);
+  showToast("ออกจากระบบแก้ไขแล้ว");
+}
+
 async function toggleEditMode(forceState = null) {
   const next = forceState !== null ? Boolean(forceState) : !state.isEditMode;
 
-  if (next && state.cloudEnabled && state.editProtected && !state.editPin) {
+  if (next && !state.isAdmin) {
     const ok = await promptForEditPin();
     if (!ok) return;
   }
 
-  state.isEditMode = next;
+  state.isEditMode = next && state.isAdmin;
   const btn = document.getElementById("modeToggleBtn");
   const icon = document.getElementById("modeIcon");
   const label = document.getElementById("modeLabel");
@@ -1468,7 +1323,7 @@ function setActiveTool(tool) {
 }
 
 // ======================================================
-// Search (Kiosks + Notes + 1,656 PDF Map Labels)
+// Search (Kiosks + Notes + PDF Map Labels)
 // ======================================================
 function setupSearch() {
   const input = document.getElementById("searchInput");
@@ -1560,25 +1415,24 @@ function setupSearch() {
 // ======================================================
 // Export / Import / Share Utilities
 // ======================================================
-function copyShareUrl(viewOnly = true) {
+function copyShareUrl() {
   const url = new URL(window.location.href);
-  if (viewOnly) url.searchParams.set("view", "1");
-  else url.searchParams.delete("view");
+  url.searchParams.delete("view");
   navigator.clipboard.writeText(url.toString()).then(
-    () => showToast(viewOnly ? "คัดลอกลิงก์แบบดูอย่างเดียวแล้ว ส่งให้คนอื่นดูได้เลย!" : "คัดลอกลิงก์สำหรับแก้ไขแล้ว"),
+    () => showToast("คัดลอกลิงก์แชร์แผนที่แล้ว ส่งให้ทีมงานดูและอัปเดตสถานะได้ทันที!", 3000, "success"),
     () => prompt("คัดลอกลิงก์ด้านล่างนี้:", url.toString())
   );
 }
 
 function exportCsv() {
-  const header = ["ประเภท", "หมายเลขเครื่อง/หัวข้อ", "สถานะ/หมวดหมู่", "หันหน้า(องศา)", "โซน", "รายละเอียด", "พิกัดX", "พิกัดY", "อัปเดตล่าสุด"];
+  const header = ["ประเภท", "หมายเลขเครื่อง/หัวข้อ", "สถานะ/หมวดหมู่", "โซน", "รายละเอียด", "พิกัดX", "พิกัดY", "อัปเดตล่าสุด"];
   const rows = state.pins.map((p) => {
     if (p.kind === "kiosk") {
       const st = STATUS_META[p.status] || STATUS_META.pending;
-      return ["24charge Kiosk", p.machineNo || "", st.label, normalizeAngle(p.angle), p.zone || "", p.notes || "", p.x, p.y, p.updatedAt || ""];
+      return ["24charge Kiosk", p.machineNo || "", st.label, p.zone || "", p.notes || "", p.x, p.y, p.updatedAt || ""];
     }
     const cat = NOTE_CATEGORIES[p.category] || NOTE_CATEGORIES.general;
-    return ["หมายเหตุ", p.title || "", cat.label, "-", p.zone || "", p.notes || "", p.x, p.y, p.updatedAt || ""];
+    return ["หมายเหตุ", p.title || "", cat.label, p.zone || "", p.notes || "", p.x, p.y, p.updatedAt || ""];
   });
 
   const csvContent =
@@ -1605,6 +1459,10 @@ function exportJson() {
 }
 
 async function importJsonFile(file) {
+  if (!state.isAdmin) {
+    showToast("เฉพาะผู้ดูแลระบบที่เข้าสู่ระบบแล้วเท่านั้นที่นำเข้าไฟล์ JSON ได้", 3200, "error");
+    return;
+  }
   try {
     const text = await file.text();
     const parsed = JSON.parse(text);
@@ -1618,7 +1476,7 @@ async function importJsonFile(file) {
         body: JSON.stringify({ pins, mode: "merge" }),
       });
       if (res.status === 401) {
-        showToast("ต้องยืนยันรหัส PIN ก่อนนำเข้าข้อมูล");
+        showToast("กรุณาเข้าสู่ระบบก่อนนำเข้าข้อมูล", 3200, "error");
         await promptForEditPin();
         return;
       }
@@ -1632,9 +1490,9 @@ async function importJsonFile(file) {
     saveLocalCache();
     renderMarkers();
     updateStatsAndLists();
-    showToast(`นำเข้าข้อมูลสำเร็จ (${pins.length} รายการ)`);
+    showToast(`นำเข้าข้อมูลสำเร็จ (${pins.length} รายการ)`, 3000, "success");
   } catch (err) {
-    showToast("นำเข้าไฟล์ไม่สำเร็จ: " + err.message);
+    showToast("นำเข้าไฟล์ไม่สำเร็จ: " + err.message, 3200, "error");
   }
 }
 
@@ -1658,9 +1516,13 @@ function wireUI() {
     applyTheme(state.theme === "light" ? "dark" : "light", true);
   });
   document.getElementById("modeToggleBtn").addEventListener("click", () => toggleEditMode());
-  document.getElementById("shareBtn").addEventListener("click", () => copyShareUrl(true));
-  document.getElementById("copyViewLinkBtn").addEventListener("click", () => copyShareUrl(true));
-  document.getElementById("copyEditLinkBtn").addEventListener("click", () => copyShareUrl(false));
+  document.getElementById("shareBtn").addEventListener("click", () => copyShareUrl());
+  document.getElementById("copyViewLinkBtn").addEventListener("click", () => copyShareUrl());
+
+  const logoutBtn = document.getElementById("logoutAdminBtn");
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", () => logoutAdmin());
+  }
 
   document.querySelectorAll("#editTools .tool-btn").forEach((btn) => {
     btn.addEventListener("click", () => setActiveTool(btn.dataset.tool));
@@ -1711,7 +1573,7 @@ function wireUI() {
     await fetchPinsFromBackend();
     renderMarkers();
     updateStatsAndLists();
-    showToast("ดึงข้อมูลล่าสุดจากคลาวด์แล้ว");
+    showToast("ดึงข้อมูลล่าสุดจากฐานข้อมูลแล้ว", 2600, "success");
   });
 
   document.getElementById("exportCsvBtn").addEventListener("click", exportCsv);
@@ -1763,12 +1625,6 @@ async function boot() {
   renderMarkers();
   updateStatsAndLists();
 
-  // Check if URL forces read-only view (?view=1)
-  const qs = new URLSearchParams(window.location.search);
-  if (qs.get("view") === "1") {
-    document.getElementById("modeToggleBtn").title = "โหมดดูอย่างเดียว (ลิงก์แชร์)";
-  }
-
   // Periodic background refresh when viewing so shared viewers stay up to date
   setInterval(async () => {
     if (!state.cloudEnabled || state.isEditMode) return;
@@ -1780,5 +1636,5 @@ async function boot() {
 
 boot().catch((err) => {
   console.error(err);
-  showToast("เกิดข้อผิดพลาดในการโหลดแผนที่: " + err.message, 5000);
+  showToast("เกิดข้อผิดพลาดในการโหลดแผนที่: " + err.message, 5000, "error");
 });

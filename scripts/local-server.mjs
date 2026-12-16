@@ -8,6 +8,9 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const DB_FILE = path.join(ROOT_DIR, '.local-pins.json');
 const PORT = Number(process.env.PORT || 8787);
+const ALLOWED_KIOSK_STATUSES = new Set(['installed', 'pending', 'unavailable', 'issue']);
+const LOCAL_ADMIN_PHONE = (process.env.LOCAL_ADMIN_PHONE || '0800000000').replace(/\D/g, '');
+const LOCAL_ADMIN_TOKEN = 'local-dev-admin-token';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -18,7 +21,19 @@ const MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
 };
+
+function normalizePhone(val) {
+  const digits = String(val || '').replace(/\D/g, '');
+  if (digits.startsWith('66') && digits.length === 11) return '0' + digits.slice(2);
+  return digits;
+}
+
+function isLocalAdmin(req) {
+  const token = req.headers['x-admin-token'] || '';
+  return token === LOCAL_ADMIN_TOKEN;
+}
 
 function readPins() {
   if (!fs.existsSync(DB_FILE)) return [];
@@ -63,15 +78,57 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/health' && req.method === 'GET') {
     const pins = readPins();
-    return sendJson(res, { ok: true, storage: 'local-json-dev', pinCount: pins.length, editProtected: false });
+    return sendJson(res, {
+      ok: true,
+      storage: 'local-json-dev',
+      pinCount: pins.length,
+      editProtected: true,
+      isAdmin: isLocalAdmin(req),
+    });
   }
 
   if (pathname === '/api/auth/verify' && req.method === 'POST') {
-    return sendJson(res, { ok: true, editProtected: false });
+    const body = await readBody(req).catch(() => ({}));
+    const phone = normalizePhone(body?.phone ?? req.headers['x-edit-pin'] ?? '');
+    if (!phone || phone !== LOCAL_ADMIN_PHONE) {
+      return sendJson(res, { ok: false, error: 'เบอร์โทรไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง' }, 401);
+    }
+    return sendJson(res, { ok: true, token: LOCAL_ADMIN_TOKEN });
+  }
+
+  if (pathname === '/api/auth/logout' && req.method === 'POST') {
+    return sendJson(res, { ok: true });
   }
 
   if (pathname === '/api/pins' && req.method === 'GET') {
     return sendJson(res, { ok: true, pins: readPins() });
+  }
+
+  const fieldMatch = pathname.match(/^\/api\/pins\/([^/]+)\/field-update$/);
+  if (fieldMatch && req.method === 'PATCH') {
+    const id = decodeURIComponent(fieldMatch[1]);
+    const body = await readBody(req).catch(() => null);
+    if (!body || typeof body !== 'object') return sendJson(res, { ok: false, error: 'Invalid payload' }, 400);
+    const pins = readPins();
+    const idx = pins.findIndex((p) => p.id === id);
+    if (idx < 0) return sendJson(res, { ok: false, error: 'Pin not found' }, 404);
+    if (pins[idx].kind !== 'kiosk') {
+      return sendJson(res, { ok: false, error: 'อนุญาตให้แก้ไขเฉพาะสถานะและหมายเหตุของหมุดตู้เท่านั้น' }, 403);
+    }
+    if (body.machineNo !== undefined) pins[idx].machineNo = String(body.machineNo).trim().slice(0, 80);
+    if (body.status !== undefined) {
+      const nextStatus = String(body.status).trim();
+      if (!ALLOWED_KIOSK_STATUSES.has(nextStatus)) return sendJson(res, { ok: false, error: 'Invalid kiosk status' }, 400);
+      pins[idx].status = nextStatus;
+    }
+    if (body.notes !== undefined) pins[idx].notes = String(body.notes).slice(0, 2000);
+    pins[idx].updatedAt = new Date().toISOString();
+    writePins(pins);
+    return sendJson(res, { ok: true, pin: pins[idx] });
+  }
+
+  if (pathname.startsWith('/api/pins') && !isLocalAdmin(req)) {
+    return sendJson(res, { ok: false, error: 'ต้องเข้าสู่ระบบเพื่อแก้ไขหมุด' }, 401);
   }
 
   if (pathname === '/api/pins' && req.method === 'POST') {

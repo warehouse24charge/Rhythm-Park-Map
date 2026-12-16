@@ -1,4 +1,7 @@
 const MAP_KEY = "rhythm-park-2026";
+const ADMIN_COOKIE_NAME = "rhythm_map_admin";
+const TOKEN_TTL_SECONDS = 90 * 86400; // 90 days persistent login
+const ALLOWED_KIOSK_STATUSES = new Set(["installed", "pending", "unavailable", "issue"]);
 
 let tableEnsured = false;
 
@@ -13,10 +16,122 @@ function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
-function checkEditAuth(request, env) {
-  if (!env.EDIT_PIN) return true;
-  const provided = request.headers.get("X-Edit-Pin") || "";
-  return provided === env.EDIT_PIN;
+function normalizePhone(val) {
+  const digits = String(val || "").replace(/\D/g, "");
+  if (digits.startsWith("66") && digits.length === 11) {
+    return "0" + digits.slice(2);
+  }
+  return digits;
+}
+
+function base64UrlEncode(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlDecode(str) {
+  const padded = str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function importHmacKey(secret) {
+  const enc = new TextEncoder();
+  return crypto.subtle.importKey(
+    "raw",
+    enc.encode(`24charge-rhythm-park-v1:${secret}`),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+}
+
+async function createAdminToken(secret) {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = { role: "admin", iat: now, exp: now + TOKEN_TTL_SECONDS };
+  const payloadB64 = base64UrlEncode(new TextEncoder().encode(JSON.stringify(payload)));
+  const key = await importHmacKey(secret);
+  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+  const sigB64 = base64UrlEncode(new Uint8Array(sigBuf));
+  return `${payloadB64}.${sigB64}`;
+}
+
+function constantTimeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+async function verifyAdminToken(token, secret) {
+  if (!token || !secret || typeof token !== "string") return false;
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+  const [payloadB64, sigB64] = parts;
+  try {
+    const key = await importHmacKey(secret);
+    const expectedBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+    const expectedBytes = new Uint8Array(expectedBuf);
+    const providedBytes = base64UrlDecode(sigB64);
+    if (!constantTimeEqual(expectedBytes, providedBytes)) return false;
+
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(payloadB64)));
+    const now = Math.floor(Date.now() / 1000);
+    return payload?.role === "admin" && Number(payload?.exp) > now;
+  } catch {
+    return false;
+  }
+}
+
+function parseCookies(cookieHeader) {
+  const map = new Map();
+  if (!cookieHeader) return map;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    map.set(k, v);
+  }
+  return map;
+}
+
+function extractToken(request) {
+  const headerToken = request.headers.get("X-Admin-Token");
+  if (headerToken) return headerToken.trim();
+  const cookies = parseCookies(request.headers.get("Cookie"));
+  return cookies.get(ADMIN_COOKIE_NAME) || "";
+}
+
+async function getAdminPhone(env) {
+  if (env.EDIT_PIN) return normalizePhone(env.EDIT_PIN);
+  const row = await env.DB
+    .prepare(
+      `SELECT personal_phone, company_phone
+       FROM users
+       WHERE id = '24C007' OR nickname_th = 'ไอเดีย'
+       LIMIT 1`
+    )
+    .first();
+  return normalizePhone(row?.personal_phone || row?.company_phone || "");
+}
+
+async function isAdminRequest(request, env) {
+  const token = extractToken(request);
+  if (!token) return false;
+  const adminPhone = await getAdminPhone(env);
+  const secret = env.AUTH_SECRET || adminPhone;
+  if (!secret) return false;
+  return verifyAdminToken(token, secret);
 }
 
 async function ensurePinsTable(db) {
@@ -105,6 +220,62 @@ async function upsertPin(db, pin) {
   };
 }
 
+async function updateKioskFieldAllowlist(db, pinId, body) {
+  await ensurePinsTable(db);
+  const row = await db
+    .prepare(
+      `SELECT id, kind, payload, created_at, updated_at
+       FROM rhythm_park_pins
+       WHERE id = ? AND map_key = ?`
+    )
+    .bind(String(pinId), MAP_KEY)
+    .first();
+
+  if (!row) {
+    return { status: 404, error: "Pin not found" };
+  }
+  if (row.kind !== "kiosk") {
+    return { status: 403, error: "อนุญาตให้แก้ไขเฉพาะสถานะและหมายเหตุของหมุดตู้เท่านั้น" };
+  }
+
+  const parsed = JSON.parse(row.payload);
+
+  if (body.machineNo !== undefined) {
+    parsed.machineNo = String(body.machineNo).trim().slice(0, 80);
+  }
+  if (body.status !== undefined) {
+    const nextStatus = String(body.status).trim();
+    if (!ALLOWED_KIOSK_STATUSES.has(nextStatus)) {
+      return { status: 400, error: "Invalid kiosk status" };
+    }
+    parsed.status = nextStatus;
+  }
+  if (body.notes !== undefined) {
+    parsed.notes = String(body.notes).slice(0, 2000);
+  }
+
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `UPDATE rhythm_park_pins
+       SET payload = ?, updated_at = ?
+       WHERE id = ? AND map_key = ?`
+    )
+    .bind(JSON.stringify(parsed), now, String(pinId), MAP_KEY)
+    .run();
+
+  return {
+    status: 200,
+    pin: {
+      ...parsed,
+      id: row.id,
+      kind: row.kind,
+      createdAt: row.created_at,
+      updatedAt: now,
+    },
+  };
+}
+
 async function deletePin(db, id) {
   await ensurePinsTable(db);
   await db
@@ -144,20 +315,59 @@ export default {
       try {
         if (url.pathname === "/api/health" && request.method === "GET") {
           await ensurePinsTable(env.DB);
-          const row = await env.DB
-            .prepare(`SELECT COUNT(*) AS count FROM rhythm_park_pins WHERE map_key = ?`)
-            .bind(MAP_KEY)
-            .first();
+          const [row, isAdmin] = await Promise.all([
+            env.DB
+              .prepare(`SELECT COUNT(*) AS count FROM rhythm_park_pins WHERE map_key = ?`)
+              .bind(MAP_KEY)
+              .first(),
+            isAdminRequest(request, env),
+          ]);
           return json({
             ok: true,
             storage: "cloudflare-d1 (24charge-db)",
             pinCount: row ? Number(row.count) : 0,
-            editProtected: Boolean(env.EDIT_PIN),
+            editProtected: true,
+            isAdmin,
           });
         }
 
         if (url.pathname === "/api/auth/verify" && request.method === "POST") {
-          return json({ ok: checkEditAuth(request, env), editProtected: Boolean(env.EDIT_PIN) });
+          let body = {};
+          try {
+            body = await request.json();
+          } catch {
+            body = {};
+          }
+          const inputPhone = normalizePhone(
+            body?.phone ?? request.headers.get("X-Edit-Pin") ?? ""
+          );
+          const adminPhone = await getAdminPhone(env);
+
+          if (!adminPhone || !inputPhone || inputPhone !== adminPhone) {
+            return json(
+              { ok: false, error: "เบอร์โทรไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง" },
+              401
+            );
+          }
+
+          const token = await createAdminToken(env.AUTH_SECRET || adminPhone);
+          return json(
+            { ok: true, token },
+            200,
+            {
+              "Set-Cookie": `${ADMIN_COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${TOKEN_TTL_SECONDS}`,
+            }
+          );
+        }
+
+        if (url.pathname === "/api/auth/logout" && request.method === "POST") {
+          return json(
+            { ok: true },
+            200,
+            {
+              "Set-Cookie": `${ADMIN_COOKIE_NAME}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`,
+            }
+          );
         }
 
         if (url.pathname === "/api/pins" && request.method === "GET") {
@@ -165,8 +375,23 @@ export default {
           return json({ ok: true, pins });
         }
 
-        if (!checkEditAuth(request, env)) {
-          return json({ ok: false, error: "Invalid or missing edit PIN" }, 401);
+        const fieldUpdateMatch = url.pathname.match(/^\/api\/pins\/([^/]+)\/field-update$/);
+        if (fieldUpdateMatch && request.method === "PATCH") {
+          const pinId = decodeURIComponent(fieldUpdateMatch[1]);
+          const body = await request.json().catch(() => null);
+          if (!body || typeof body !== "object") {
+            return json({ ok: false, error: "Invalid payload" }, 400);
+          }
+          const result = await updateKioskFieldAllowlist(env.DB, pinId, body);
+          if (result.error) {
+            return json({ ok: false, error: result.error }, result.status);
+          }
+          return json({ ok: true, pin: result.pin });
+        }
+
+        // Everything below requires admin authentication
+        if (!(await isAdminRequest(request, env))) {
+          return json({ ok: false, error: "ต้องเข้าสู่ระบบเพื่อแก้ไขหมุด" }, 401);
         }
 
         if (url.pathname === "/api/pins" && request.method === "POST") {
