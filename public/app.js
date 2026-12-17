@@ -19,6 +19,7 @@ const ICONS = {
   locate: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`,
   logout: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
   close: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+  copy: `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
 };
 
 const STATUS_META = {
@@ -191,6 +192,50 @@ function showToast(msg, duration = 2800, type = "info") {
   el.classList.remove("hidden");
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => el.classList.add("hidden"), duration);
+}
+
+async function copyTextToClipboard(text, successMsg, triggerBtn = null) {
+  const val = String(text ?? "").trim();
+  if (!val) return;
+  let copied = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(val);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+  if (!copied) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = val;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand("copy");
+      document.body.removeChild(ta);
+    } catch {
+      copied = false;
+    }
+  }
+  if (copied) {
+    showToast(successMsg || "คัดลอกแล้ว", 2200, "success");
+    if (triggerBtn) {
+      triggerBtn.classList.add("is-copied");
+      triggerBtn.innerHTML = `${ICONS.check}<span>แล้ว</span>`;
+      clearTimeout(triggerBtn._copyTimer);
+      triggerBtn._copyTimer = setTimeout(() => {
+        if (!document.body.contains(triggerBtn)) return;
+        triggerBtn.classList.remove("is-copied");
+        triggerBtn.innerHTML = `${ICONS.copy}<span>คัดลอก</span>`;
+      }, 1400);
+    }
+  } else {
+    prompt("คัดลอกข้อความด้านล่าง:", val);
+  }
 }
 
 function pxToLatLng(x, y) {
@@ -567,11 +612,15 @@ function isPinVisible(pin) {
   return pin.status === state.activeFilter;
 }
 
-const CLUSTER_RADIUS_PX = 38;
+const CLUSTER_RADIUS_PX = 26;
 
 function computeClusters(pins, zoom) {
   if (!map || !state.mapInfo || !pins.length) return [];
-  const radius = zoom >= state.mapInfo.maxZoom - 0.1 ? 14 : CLUSTER_RADIUS_PX;
+  const noClusterZoom = state.mapInfo.maxNativeZoom + 1; // 200% (Lv 6.0)
+  if (zoom >= noClusterZoom - 0.01) {
+    return pins.map((pin) => ({ members: [pin], x: pin.x, y: pin.y }));
+  }
+  const radius = CLUSTER_RADIUS_PX;
   const pts = pins.map((pin) => {
     const sp = map.project(pxToLatLng(pin.x, pin.y), zoom);
     return { pin, sx: sp.x, sy: sp.y };
@@ -663,8 +712,9 @@ function handleClusterClick(cluster) {
   }
 
   if (spanPx <= 90) {
-    const neededZoom = state.mapInfo.maxNativeZoom + Math.ceil(Math.log2(52 / spanPx) * 4) / 4;
-    const targetZoom = Math.min(state.mapInfo.maxZoom, Math.max(map.getZoom() + 1.5, neededZoom));
+    const noClusterZoom = state.mapInfo.maxNativeZoom + 1;
+    const neededZoom = state.mapInfo.maxNativeZoom + Math.ceil(Math.log2(40 / Math.max(spanPx, 10)) * 4) / 4;
+    const targetZoom = Math.min(state.mapInfo.maxZoom, Math.max(noClusterZoom, map.getZoom() + 1.5, neededZoom));
     map.flyTo(centerLatLng, targetZoom, { duration: 0.45 });
     return;
   }
@@ -995,6 +1045,17 @@ function renderPinDetailCard() {
     }
   }
 
+  const rawMachineNo = pin.kind === "kiosk" ? (pin.machineNo || "").trim() : "";
+  const rawZone = (pin.zone || "").trim();
+  const titleBlockHtml =
+    pin.kind === "kiosk"
+      ? `
+      <div class="detail-title-row">
+        <h4 class="detail-title">${escapeHtml(titleText)}</h4>
+        ${rawMachineNo ? `<button type="button" id="copyDetailMachineBtn" class="copy-inline-btn" title="คัดลอกหมายเลขเครื่อง" aria-label="คัดลอกหมายเลขเครื่อง">${ICONS.copy}<span>คัดลอก</span></button>` : ""}
+      </div>`
+      : `<h4 class="detail-title">${escapeHtml(titleText)}</h4>`;
+
   const notesText = (pin.notes || "").trim();
   const notesHtml = notesText
     ? `<div class="detail-notes">${escapeHtml(notesText)}</div>`
@@ -1008,11 +1069,14 @@ function renderPinDetailCard() {
       <span class="detail-badge" style="background:${badgeBg};color:${badgeColor};">${badgeHtml}</span>
       <button type="button" id="closeDetailCardBtn" class="icon-btn detail-close-btn" title="ปิดรายละเอียด" aria-label="ปิดรายละเอียด">${ICONS.close}</button>
     </div>
-    <h4 class="detail-title">${escapeHtml(titleText)}</h4>
+    ${titleBlockHtml}
     <div class="detail-meta-list">
       <div class="detail-meta-row">
         <span class="detail-meta-label">โซนใกล้เคียง</span>
-        <span class="detail-meta-val">${escapeHtml(pin.zone || "-")}</span>
+        <div class="detail-meta-val-wrap">
+          <span class="detail-meta-val">${escapeHtml(rawZone || "-")}</span>
+          ${rawZone ? `<button type="button" id="copyDetailZoneBtn" class="copy-inline-btn" title="คัดลอกโซนใกล้เคียง" aria-label="คัดลอกโซนใกล้เคียง">${ICONS.copy}<span>คัดลอก</span></button>` : ""}
+        </div>
       </div>
       <div class="detail-meta-row">
         <span class="detail-meta-label">อัปเดตล่าสุด</span>
@@ -1029,6 +1093,16 @@ function renderPinDetailCard() {
   document.getElementById("closeDetailCardBtn")?.addEventListener("click", (e) => {
     e.stopPropagation();
     closeAllPinOverlays();
+  });
+
+  document.getElementById("copyDetailMachineBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    copyTextToClipboard(rawMachineNo, `คัดลอกหมายเลขเครื่อง ${rawMachineNo} แล้ว`, e.currentTarget);
+  });
+
+  document.getElementById("copyDetailZoneBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    copyTextToClipboard(rawZone, `คัดลอกโซน ${rawZone} แล้ว`, e.currentTarget);
   });
 
   document.getElementById("detailEditBtn")?.addEventListener("click", async (e) => {
@@ -1219,6 +1293,7 @@ function renderInspector() {
     badge.style.color = st.color;
     titleEl.textContent = `ตู้เช่า ${pin.machineNo || "-"}`;
 
+    const rawZone = (pin.zone || "").trim();
     const zoneFieldHtml = isFullAdmin
       ? `
       <div class="field">
@@ -1228,7 +1303,14 @@ function renderInspector() {
           <button type="button" id="detectZoneBtn" class="icon-btn" title="ดึงจุดอ้างอิงจากโลเคชั่นใหญ่ใกล้เคียง" aria-label="ดึงจุดอ้างอิงจากโลเคชั่นใหญ่ใกล้เคียง">${ICONS.locate}</button>
         </div>
       </div>`
-      : "";
+      : `
+      <div class="field">
+        <label>โซนใกล้เคียง <span class="label-hint">(เฉพาะผู้ดูแลแก้ไขได้)</span></label>
+        <div class="readonly-field-row">
+          <div class="readonly-field-value ${rawZone ? "is-clickable" : ""}" id="fZoneReadonly" ${rawZone ? 'title="กดเพื่อคัดลอกโซนใกล้เคียง"' : ""}>${escapeHtml(rawZone || "ยังไม่ระบุโซน")}</div>
+          ${rawZone ? `<button type="button" id="copyInspectorZoneBtn" class="copy-inline-btn" title="คัดลอกโซนใกล้เคียง" aria-label="คัดลอกโซนใกล้เคียง">${ICONS.copy}<span>คัดลอก</span></button>` : ""}
+        </div>
+      </div>`;
 
     body.innerHTML = `
       <div class="field">
@@ -1434,6 +1516,22 @@ function bindKioskEditorEvents(pin, isFullAdmin) {
       scheduleAutoSave(pin);
       if (detected) showToast(`จุดอ้างอิงใกล้เคียง: ${detected}`, 2000);
     });
+  }
+
+  const copyInspectorZoneBtn = document.getElementById("copyInspectorZoneBtn");
+  const readonlyZoneEl = document.getElementById("fZoneReadonly");
+  const rawZone = (pin.zone || "").trim();
+  if (rawZone) {
+    if (copyInspectorZoneBtn) {
+      copyInspectorZoneBtn.addEventListener("click", () => {
+        copyTextToClipboard(rawZone, `คัดลอกโซน ${rawZone} แล้ว`, copyInspectorZoneBtn);
+      });
+    }
+    if (readonlyZoneEl) {
+      readonlyZoneEl.addEventListener("click", () => {
+        copyTextToClipboard(rawZone, `คัดลอกโซน ${rawZone} แล้ว`, copyInspectorZoneBtn);
+      });
+    }
   }
 
   notesInput.addEventListener("input", () => {

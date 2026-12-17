@@ -778,6 +778,36 @@ body.inspector-open .zone-bar {
   flex-shrink: 0;
 }
 
+.label-hint {
+  font-weight: 400;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+
+.readonly-field-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px dashed var(--card-border);
+  background: var(--notes-box-bg);
+  min-height: 36px;
+}
+
+.readonly-field-value {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-soft);
+  word-break: break-word;
+}
+
+.readonly-field-value.is-clickable {
+  cursor: pointer;
+}
+
 .danger-btn {
   display: inline-flex;
   align-items: center;
@@ -1321,6 +1351,20 @@ body.inspector-open .zone-bar {
   word-break: break-word;
 }
 
+.detail-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 8px 0;
+}
+
+.detail-title-row .detail-title {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+}
+
 .detail-meta-list {
   display: flex;
   flex-direction: column;
@@ -1329,7 +1373,7 @@ body.inspector-open .zone-bar {
 
 .detail-meta-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   font-size: 12px;
@@ -1340,10 +1384,48 @@ body.inspector-open .zone-bar {
   flex-shrink: 0;
 }
 
+.detail-meta-val-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
 .detail-meta-val {
   color: var(--text-soft);
   text-align: right;
   word-break: break-word;
+}
+
+.copy-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--input-border);
+  background: var(--btn-bg);
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+
+.copy-inline-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-main);
+  background: var(--btn-hover-bg);
+}
+
+.copy-inline-btn.is-copied {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--sync-ok-text);
 }
 
 .detail-notes {
